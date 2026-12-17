@@ -1,0 +1,8 @@
+{
+  "name": "Qeshawy — مختبر النمو الحديث | Special Course Academy",
+  "description": "منصة م. أحمد عمر القيشاوي لتسويق النمو والميديا باينج وحوكمة مكاتب إدارة المشاريع (PMO) — كورسات تطبيقية متقدمة، أدوات عمل جاهزة، مهام مقيّمة، واستشارات في القاهرة والرياض ودبي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
