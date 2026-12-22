@@ -1,0 +1,413 @@
+{
+  "entities": {
+    "SiteSection": {
+      "title": "SiteSection",
+      "description": "A published CMS content section of the Qeshawy website (general, media, pricing, courses, videos, social, proof, marketing, diploma).",
+      "type": "object",
+      "properties": {
+        "sectionId": {
+          "type": "string",
+          "enum": ["general", "media", "pricing", "courses", "videos", "social", "proof", "marketing", "diploma"],
+          "maxLength": 32,
+          "pattern": "^[a-z]+$",
+          "description": "Fixed section identifier matching the document ID."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Structured native map containing the section's editable website fields."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last published admin update."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the authenticated admin who published this section."
+        },
+        "updatedByEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Verified email of the admin who published this section."
+        }
+      },
+      "required": ["sectionId", "payload", "updatedAt", "updatedBy", "updatedByEmail"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized website administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "SocialSnapshot": {
+      "title": "SocialSnapshot",
+      "description": "Latest synced live social media analytics snapshot for a connected platform, readable and writable only by admins.",
+      "type": "object",
+      "properties": {
+        "platformId": {
+          "type": "string",
+          "enum": ["youtube", "meta", "linkedin", "tiktok", "snapchat"],
+          "maxLength": 32,
+          "pattern": "^[a-z]+$"
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "handle": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "followers": {
+          "type": "number"
+        },
+        "views": {
+          "type": "number"
+        },
+        "postsCount": {
+          "type": "number"
+        },
+        "engagementRate": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["oauth_live", "api_key_live"],
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "platformId",
+        "accountName",
+        "handle",
+        "followers",
+        "views",
+        "postsCount",
+        "engagementRate",
+        "source",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "OrderLead": {
+      "title": "OrderLead",
+      "description": "Course or toolkit checkout order submitted by a visitor and triaged exclusively by verified admins in the CRM.",
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^QSH-[0-9A-Za-z\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 32
+        },
+        "planId": {
+          "type": "string",
+          "enum": ["starter-toolkit", "advanced-self", "advanced-cohort"],
+          "maxLength": 32
+        },
+        "planName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180
+        },
+        "priceUsd": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "EGP", "SAR", "AED"],
+          "maxLength": 8
+        },
+        "amountLocal": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["card", "applepay", "mada", "tabby", "instapay", "vodafone", "fawry"],
+          "maxLength": 24
+        },
+        "paymentMethodLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "utmSource": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "utmMedium": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "utmCampaign": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "contacted", "paid", "archived"],
+          "maxLength": 24
+        },
+        "adminNotes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "issuedAt": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "originalPriceUsd": {
+          "type": "number"
+        },
+        "discountCode": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "discountPercent": {
+          "type": "number"
+        },
+        "discountAmountUsd": {
+          "type": "number"
+        },
+        "affiliateId": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "affiliateName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "affiliateSlug": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "buyerLocation": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "purchasedAtIso": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "trafficSource": {
+          "type": "string",
+          "enum": ["google_ads", "seo", "affiliate", "social", "direct"],
+          "maxLength": 24
+        }
+      },
+      "required": [
+        "orderId",
+        "fullName",
+        "email",
+        "phone",
+        "planId",
+        "planName",
+        "priceUsd",
+        "currency",
+        "amountLocal",
+        "paymentMethod",
+        "paymentMethodLabel",
+        "utmSource",
+        "utmMedium",
+        "utmCampaign",
+        "status",
+        "adminNotes",
+        "issuedAt",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "ConsultLead": {
+      "title": "ConsultLead",
+      "description": "Corporate PMO or 1:1 executive consultation lead submitted by a visitor and managed exclusively by verified admins in the CRM.",
+      "type": "object",
+      "properties": {
+        "refId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^QSH-CNS-[0-9A-Za-z\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "company": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "cityCode": {
+          "type": "string",
+          "enum": ["cairo", "riyadh", "dubai", "other"],
+          "maxLength": 16
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "serviceType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "utmSource": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "utmMedium": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "utmCampaign": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "contacted", "qualified", "closed", "archived"],
+          "maxLength": 24
+        },
+        "adminNotes": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "issuedAt": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "refId",
+        "fullName",
+        "company",
+        "cityCode",
+        "city",
+        "serviceType",
+        "phone",
+        "notes",
+        "utmSource",
+        "utmMedium",
+        "utmCampaign",
+        "status",
+        "adminNotes",
+        "issuedAt",
+        "createdAt",
+        "updatedAt",
+        "updatedBy"
+      ]
+    }
+  },
+  "firestore": {
+    "/siteSections/{sectionId}": {
+      "schema": { "$ref": "#/entities/SiteSection" },
+      "description": "Publicly readable website CMS sections editable exclusively by verified administrators."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Role-based access control directory of authorized admins."
+    },
+    "/socialSnapshots/{platformId}": {
+      "schema": { "$ref": "#/entities/SocialSnapshot" },
+      "description": "Admin-private historical snapshots of live OAuth-synced social analytics metrics."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderLead" },
+      "description": "Checkout orders submitted from the public website; write-only create for visitors, full read/list/update/delete strictly for verified admins."
+    },
+    "/consultLeads/{refId}": {
+      "schema": { "$ref": "#/entities/ConsultLead" },
+      "description": "Corporate PMO and 1:1 consulting leads submitted from the public website; write-only create for visitors, full read/list/update/delete strictly for verified admins."
+    }
+  }
+}

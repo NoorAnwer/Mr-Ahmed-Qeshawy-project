@@ -808,7 +808,12 @@ export const YOUTUBE_LESSONS = [
   },
 ];
 
-export const FAQ_ITEMS = [
+export interface FaqItem {
+  question: string;
+  answer: string;
+}
+
+export const FAQ_ITEMS: FaqItem[] = [
   {
     question: 'هل الكورس مناسب للمبتدئين والطلاب الجامعيين أم للمحترفين فقط؟',
     answer:
@@ -827,7 +832,7 @@ export const FAQ_ITEMS = [
   {
     question: 'ما طرق الدفع المتاحة داخل مصر والسعودية والإمارات وباقي الدول؟',
     answer:
-      'نوفر دفعاً فورياً وسلساً بالدولار الأمريكي أو الجنيه المصري عبر البطاقات البنكية (Visa وMastercard) وApple Pay عالمياً وفي الخليج، بالإضافة إلى خيارات الدفع المحلية داخل مصر عبر InstaPay وVodafone Cash وFawry مع تفعيل فوري للوصول.',
+      'نوفر دفعاً فورياً وسلساً بالدولار الأمريكي (USD) أو الجنيه المصري (EGP) أو الريال السعودي (SAR) أو الدرهم الإماراتي (AED) عبر البطاقات البنكية (Visa وMastercard) وApple Pay ومدى (Mada) وتقسيط Tabby في الخليج، بالإضافة إلى خيارات الدفع المحلية داخل مصر عبر InstaPay وVodafone Cash وFawry مع فاتورة قابلة للتحميل وتفعيل فوري عبر واتساب.',
   },
   {
     question: 'ما الفرق بين التوجيه الفردي (1:1 Mentorship) واستشارات الشركات (PMO)؟',
@@ -835,3 +840,25 @@ export const FAQ_ITEMS = [
       'التوجيه الفردي (1:1) مخصص للأفراد — سواء مؤسسين وتنفيذيين (12 جلسة على 3 أشهر) أو مهندسين ومديرين (8 جلسات على شهرين) للعمل على أهدافهم وقراراتهم ومسارهم المهني. أما استشارات الشركات فتستهدف الفرق والمؤسسات في القاهرة والرياض ودبي لتأسيس مكتب PMO أو إجراء تدقيق تسويقي شامل.',
   },
 ];
+
+export function normalizeSearchText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function filterFaqItems(items: FaqItem[], query: string): FaqItem[] {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return items;
+  const tokens = normalizedQuery.split(' ');
+  return items.filter((item) => {
+    const haystack = normalizeSearchText(`${item.question} ${item.answer}`);
+    return tokens.every((token) => haystack.includes(token));
+  });
+}
+

@@ -1,0 +1,484 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'nooranwer212@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // Validation Blueprint: SiteSection
+    function isAllowedSectionId(sectionId) {
+      return sectionId in ['general', 'media', 'pricing', 'courses', 'videos', 'social', 'proof', 'marketing', 'diploma'];
+    }
+
+    function isValidSiteSection(data, sectionId) {
+      return data.keys().hasAll(['sectionId', 'payload', 'updatedAt', 'updatedBy', 'updatedByEmail'])
+        && data.keys().hasOnly(['sectionId', 'payload', 'updatedAt', 'updatedBy', 'updatedByEmail'])
+        && data.sectionId is string
+        && data.sectionId.size() <= 32
+        && data.sectionId == sectionId
+        && isAllowedSectionId(data.sectionId)
+        && data.payload is map
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid
+        && data.updatedByEmail is string
+        && data.updatedByEmail.size() >= 3
+        && data.updatedByEmail.size() <= 254;
+    }
+
+    // Validation Blueprint: AdminUser
+    function isValidAdminUser(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid == uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && data.role is string
+        && data.role.size() <= 16
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: SocialSnapshot
+    function isAllowedPlatformId(platformId) {
+      return platformId in ['youtube', 'meta', 'linkedin', 'tiktok', 'snapchat'];
+    }
+
+    function isValidSocialSnapshot(data, platformId) {
+      return data.keys().hasAll([
+          'platformId',
+          'accountName',
+          'handle',
+          'followers',
+          'views',
+          'postsCount',
+          'engagementRate',
+          'source',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'platformId',
+          'accountName',
+          'handle',
+          'followers',
+          'views',
+          'postsCount',
+          'engagementRate',
+          'source',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.platformId is string
+        && data.platformId.size() <= 32
+        && data.platformId == platformId
+        && isAllowedPlatformId(data.platformId)
+        && data.accountName is string
+        && data.accountName.size() >= 1
+        && data.accountName.size() <= 160
+        && data.handle is string
+        && data.handle.size() <= 120
+        && data.followers is number
+        && data.followers >= 0
+        && data.views is number
+        && data.views >= 0
+        && data.postsCount is number
+        && data.postsCount >= 0
+        && data.engagementRate is number
+        && data.engagementRate >= 0
+        && data.engagementRate <= 100
+        && data.source is string
+        && data.source.size() <= 32
+        && data.source in ['oauth_live', 'api_key_live']
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() >= 1
+        && data.updatedBy.size() <= 128
+        && data.updatedBy == request.auth.uid;
+    }
+
+    function hasValidOrderMarketingFields(data) {
+      return (!('originalPriceUsd' in data) || (data.originalPriceUsd is number && data.originalPriceUsd >= 0 && data.originalPriceUsd <= 50000))
+        && (!('discountCode' in data) || (data.discountCode is string && data.discountCode.size() <= 32))
+        && (!('discountPercent' in data) || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 95))
+        && (!('discountAmountUsd' in data) || (data.discountAmountUsd is number && data.discountAmountUsd >= 0 && data.discountAmountUsd <= 50000))
+        && (!('affiliateId' in data) || (data.affiliateId is string && data.affiliateId.size() <= 80))
+        && (!('affiliateName' in data) || (data.affiliateName is string && data.affiliateName.size() <= 120))
+        && (!('affiliateSlug' in data) || (data.affiliateSlug is string && data.affiliateSlug.size() <= 64))
+        && (!('buyerLocation' in data) || (data.buyerLocation is string && data.buyerLocation.size() <= 120))
+        && (!('purchasedAtIso' in data) || (data.purchasedAtIso is string && data.purchasedAtIso.size() <= 40))
+        && (!('trafficSource' in data) || (data.trafficSource is string && data.trafficSource.size() <= 24 && data.trafficSource in ['google_ads', 'seo', 'affiliate', 'social', 'direct']));
+    }
+
+    // Validation Blueprint: OrderLead (Public write-only create, Verified Admin CRM management)
+    function isValidOrderLead(data, orderId) {
+      return data.keys().hasAll([
+          'orderId',
+          'fullName',
+          'email',
+          'phone',
+          'planId',
+          'planName',
+          'priceUsd',
+          'currency',
+          'amountLocal',
+          'paymentMethod',
+          'paymentMethodLabel',
+          'utmSource',
+          'utmMedium',
+          'utmCampaign',
+          'status',
+          'adminNotes',
+          'issuedAt',
+          'createdAt',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'orderId',
+          'fullName',
+          'email',
+          'phone',
+          'planId',
+          'planName',
+          'priceUsd',
+          'currency',
+          'amountLocal',
+          'paymentMethod',
+          'paymentMethodLabel',
+          'utmSource',
+          'utmMedium',
+          'utmCampaign',
+          'status',
+          'adminNotes',
+          'issuedAt',
+          'createdAt',
+          'updatedAt',
+          'updatedBy',
+          'originalPriceUsd',
+          'discountCode',
+          'discountPercent',
+          'discountAmountUsd',
+          'affiliateId',
+          'affiliateName',
+          'affiliateSlug',
+          'buyerLocation',
+          'purchasedAtIso',
+          'trafficSource'
+        ])
+        && data.orderId is string
+        && data.orderId.size() >= 4
+        && data.orderId.size() <= 64
+        && data.orderId.matches('^QSH-[0-9A-Za-z\\-]+$')
+        && data.orderId == orderId
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.phone is string
+        && data.phone.size() >= 7
+        && data.phone.size() <= 32
+        && data.planId is string
+        && data.planId.size() <= 32
+        && data.planId in ['starter-toolkit', 'advanced-self', 'advanced-cohort']
+        && data.planName is string
+        && data.planName.size() >= 2
+        && data.planName.size() <= 180
+        && data.priceUsd is number
+        && data.priceUsd > 0
+        && data.priceUsd <= 50000
+        && data.currency is string
+        && data.currency.size() <= 8
+        && data.currency in ['USD', 'EGP', 'SAR', 'AED']
+        && data.amountLocal is number
+        && data.amountLocal > 0
+        && data.amountLocal <= 5000000
+        && data.paymentMethod is string
+        && data.paymentMethod.size() <= 24
+        && data.paymentMethod in ['card', 'applepay', 'mada', 'tabby', 'instapay', 'vodafone', 'fawry']
+        && data.paymentMethodLabel is string
+        && data.paymentMethodLabel.size() >= 2
+        && data.paymentMethodLabel.size() <= 64
+        && data.utmSource is string
+        && data.utmSource.size() <= 80
+        && data.utmMedium is string
+        && data.utmMedium.size() <= 80
+        && data.utmCampaign is string
+        && data.utmCampaign.size() <= 120
+        && data.status is string
+        && data.status.size() <= 24
+        && data.status in ['new', 'contacted', 'paid', 'archived']
+        && data.adminNotes is string
+        && data.adminNotes.size() <= 1500
+        && data.issuedAt is string
+        && data.issuedAt.size() >= 8
+        && data.issuedAt.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 128
+        && hasValidOrderMarketingFields(data);
+    }
+
+    // Validation Blueprint: ConsultLead (Public write-only create, Verified Admin CRM management)
+    function isValidConsultLead(data, refId) {
+      return data.keys().hasAll([
+          'refId',
+          'fullName',
+          'company',
+          'cityCode',
+          'city',
+          'serviceType',
+          'phone',
+          'notes',
+          'utmSource',
+          'utmMedium',
+          'utmCampaign',
+          'status',
+          'adminNotes',
+          'issuedAt',
+          'createdAt',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'refId',
+          'fullName',
+          'company',
+          'cityCode',
+          'city',
+          'serviceType',
+          'phone',
+          'notes',
+          'utmSource',
+          'utmMedium',
+          'utmCampaign',
+          'status',
+          'adminNotes',
+          'issuedAt',
+          'createdAt',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.refId is string
+        && data.refId.size() >= 4
+        && data.refId.size() <= 64
+        && data.refId.matches('^QSH-CNS-[0-9A-Za-z\\-]+$')
+        && data.refId == refId
+        && data.fullName is string
+        && data.fullName.size() >= 2
+        && data.fullName.size() <= 120
+        && data.company is string
+        && data.company.size() <= 160
+        && data.cityCode is string
+        && data.cityCode.size() <= 16
+        && data.cityCode in ['cairo', 'riyadh', 'dubai', 'other']
+        && data.city is string
+        && data.city.size() >= 2
+        && data.city.size() <= 32
+        && data.serviceType is string
+        && data.serviceType.size() >= 2
+        && data.serviceType.size() <= 120
+        && data.phone is string
+        && data.phone.size() >= 7
+        && data.phone.size() <= 32
+        && data.notes is string
+        && data.notes.size() <= 1500
+        && data.utmSource is string
+        && data.utmSource.size() <= 80
+        && data.utmMedium is string
+        && data.utmMedium.size() <= 80
+        && data.utmCampaign is string
+        && data.utmCampaign.size() <= 120
+        && data.status is string
+        && data.status.size() <= 24
+        && data.status in ['new', 'contacted', 'qualified', 'closed', 'archived']
+        && data.adminNotes is string
+        && data.adminNotes.size() <= 1500
+        && data.issuedAt is string
+        && data.issuedAt.size() >= 8
+        && data.issuedAt.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedBy is string
+        && data.updatedBy.size() <= 128;
+    }
+
+    // Collection 1: Public Website CMS Sections (Public Read, Verified Admin Write)
+    match /siteSections/{sectionId} {
+      allow get: if isValidId(sectionId) && isAllowedSectionId(sectionId);
+      allow list: if resource.data.sectionId in ['general', 'media', 'pricing', 'courses', 'videos', 'social', 'proof', 'marketing', 'diploma'];
+      allow create: if isVerifiedUser()
+        && isValidId(sectionId)
+        && isValidSiteSection(incoming(), sectionId)
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(sectionId)
+        && isValidSiteSection(incoming(), sectionId)
+        && incoming().sectionId == existing().sectionId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['payload', 'updatedAt', 'updatedBy', 'updatedByEmail'])
+        && isAdmin();
+      allow delete: if isVerifiedUser()
+        && isValidId(sectionId)
+        && isAllowedSectionId(sectionId)
+        && isAdmin();
+    }
+
+    // Collection 2: Authorized Admins (Self/Admin Read, Admin-Only Write)
+    match /admins/{uid} {
+      allow get: if isVerifiedUser()
+        && isValidId(uid)
+        && (request.auth.uid == uid || isAdmin());
+      allow list: if isVerifiedUser() && isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidAdminUser(incoming(), uid)
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidAdminUser(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'role'])
+        && isAdmin();
+      allow delete: if isVerifiedUser()
+        && isValidId(uid)
+        && isAdmin();
+    }
+
+    // Collection 3: Live Social Media Analytics Snapshots (Admin-Only Read & Write)
+    match /socialSnapshots/{platformId} {
+      allow get: if isVerifiedUser()
+        && isValidId(platformId)
+        && isAllowedPlatformId(platformId)
+        && isAdmin();
+      allow list: if isVerifiedUser()
+        && resource.data.platformId in ['youtube', 'meta', 'linkedin', 'tiktok', 'snapchat']
+        && isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(platformId)
+        && isValidSocialSnapshot(incoming(), platformId)
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(platformId)
+        && isValidSocialSnapshot(incoming(), platformId)
+        && incoming().platformId == existing().platformId
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'accountName',
+          'handle',
+          'followers',
+          'views',
+          'postsCount',
+          'engagementRate',
+          'source',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isVerifiedUser()
+        && isValidId(platformId)
+        && isAllowedPlatformId(platformId)
+        && isAdmin();
+    }
+
+    // Collection 4: Checkout Orders CRM (Public Write-Only Create, Admin-Only Read/List/Update/Delete)
+    match /orders/{orderId} {
+      allow get: if isVerifiedUser() && isValidId(orderId) && isAdmin();
+      allow list: if isVerifiedUser()
+        && resource.data.status in ['new', 'contacted', 'paid', 'archived']
+        && isAdmin();
+      allow create: if isValidId(orderId)
+        && isValidOrderLead(incoming(), orderId)
+        && incoming().createdAt == request.time
+        && (
+          (incoming().status == 'new' && incoming().adminNotes == '' && incoming().updatedBy == '')
+          || (isVerifiedUser() && incoming().updatedBy == request.auth.uid && isAdmin())
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrderLead(incoming(), orderId)
+        && incoming().orderId == existing().orderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'adminNotes',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(orderId) && isAdmin();
+    }
+
+    // Collection 5: Consulting Leads CRM (Public Write-Only Create, Admin-Only Read/List/Update/Delete)
+    match /consultLeads/{refId} {
+      allow get: if isVerifiedUser() && isValidId(refId) && isAdmin();
+      allow list: if isVerifiedUser()
+        && resource.data.status in ['new', 'contacted', 'qualified', 'closed', 'archived']
+        && isAdmin();
+      allow create: if isValidId(refId)
+        && isValidConsultLead(incoming(), refId)
+        && incoming().createdAt == request.time
+        && (
+          (incoming().status == 'new' && incoming().adminNotes == '' && incoming().updatedBy == '')
+          || (isVerifiedUser() && incoming().updatedBy == request.auth.uid && isAdmin())
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(refId)
+        && isValidConsultLead(incoming(), refId)
+        && incoming().refId == existing().refId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'adminNotes',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(refId) && isAdmin();
+    }
+  }
+}

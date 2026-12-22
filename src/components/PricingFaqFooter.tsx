@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Check,
   ChevronDown,
   ArrowLeft,
   ArrowUpLeft,
@@ -8,19 +7,30 @@ import {
   Mail,
   Phone,
   Clock,
-  ShieldCheck,
+  Search,
+  X,
 } from 'lucide-react';
 import {
   AdvancedTierId,
-  CHECKOUT_PLANS,
   CheckoutPlan,
   CurrencyCode,
-  PAYMENT_METHODS,
-  formatPriceParts,
   isValidEmail,
 } from '../lib/pricing';
-import { FAQ_ITEMS, SOCIAL_LINKS } from '../lib/data';
+import { filterFaqItems } from '../lib/data';
+import { useSiteContent } from '../context/SiteContentContext';
+import { sanitizeUrl } from '../lib/siteContent';
+import {
+  buildPlanSelectionAction,
+  type QeshawyPaymentMode,
+  type QeshawyPlan,
+} from '../types/pricing';
 import { BlurFadeIn } from './MotionPrimitives';
+import { QeshawyPricing } from './QeshawyPricing';
+import RidgelineDitherFooter, {
+  RidgelineColumn,
+  RidgelineSocial,
+  RidgelineSocialIcon,
+} from './RidgelineDitherFooter';
 import { buildWhatsAppUrl, getStoredUtmParams, trackEvent } from '../lib/tracking';
 
 interface PricingFaqFooterProps {
@@ -30,14 +40,9 @@ interface PricingFaqFooterProps {
   onAdvancedTierChange: (tier: AdvancedTierId) => void;
   onOpenCheckout: (planId: CheckoutPlan['id']) => void;
   onOpenConsult: (serviceName: string) => void;
+  onOpenAdmin?: () => void;
+  hideFooter?: boolean;
 }
-
-const CONSULT_SERVICES = [
-  'تأسيس PMO',
-  'تخطيط استراتيجي',
-  'تدقيق تسويقي',
-  'إرشاد تنفيذي',
-];
 
 function getCityTimes() {
   const now = new Date();
@@ -58,20 +63,35 @@ function getCityTimes() {
 }
 
 export function PricingFaqFooter({
-  currency,
-  onCurrencyChange,
-  advancedTier,
-  onAdvancedTierChange,
   onOpenCheckout,
   onOpenConsult,
+  hideFooter = false,
 }: PricingFaqFooterProps) {
-  const [openFaqIdx, setOpenFaqIdx] = useState<number>(0);
-  const [selectedConsultService, setSelectedConsultService] =
-    useState<string>('تأسيس PMO');
+  const { content } = useSiteContent();
+  const faqItems = content.proof.faqs;
+  const socialLinks = content.social.links;
+  const glassPricing = content.pricing.glassPricing;
+
+  const [openFaqQuestion, setOpenFaqQuestion] = useState<string>(
+    faqItems[0]?.question ?? ''
+  );
+  const [faqQuery, setFaqQuery] = useState<string>('');
   const [clocks, setClocks] = useState(getCityTimes);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterError, setNewsletterError] = useState('');
   const [newsletterSuccess, setNewsletterSuccess] = useState(false);
+
+  const filteredFaqItems = filterFaqItems(faqItems, faqQuery);
+
+  const handleFaqSearchChange = (value: string) => {
+    setFaqQuery(value);
+    const matches = filterFaqItems(faqItems, value);
+    if (value.trim() && matches.length > 0) {
+      setOpenFaqQuestion(matches[0].question);
+    } else if (!value.trim() && !openFaqQuestion && faqItems[0]) {
+      setOpenFaqQuestion(faqItems[0].question);
+    }
+  };
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -80,15 +100,43 @@ export function PricingFaqFooter({
     return () => clearInterval(timer);
   }, []);
 
-  const starterPlan = CHECKOUT_PLANS['starter-toolkit'];
-  const activeAdvancedPlan =
-    advancedTier === 'cohort'
-      ? CHECKOUT_PLANS['advanced-cohort']
-      : CHECKOUT_PLANS['advanced-self'];
+  const waDigits =
+    content.general.contactWhatsApp.replace(/[^\d]/g, '') || '201060623482';
 
-  const handleCurrencyToggle = (next: CurrencyCode) => {
-    onCurrencyChange(next);
-    trackEvent('CurrencySwitch', { currency: next });
+  const handlePlanSelect = (plan: QeshawyPlan, mode: QeshawyPaymentMode) => {
+    const resolved = buildPlanSelectionAction(plan, mode, glassPricing);
+    trackEvent('PricingPlanSelect', {
+      plan_id: plan.id,
+      plan_name: plan.name,
+      payment_mode: mode,
+      target_type: resolved.targetType,
+    });
+
+    if (plan.checkoutUrl?.trim().startsWith('#checkout')) {
+      const mappedId: CheckoutPlan['id'] =
+        plan.id === 'starter'
+          ? 'starter-toolkit'
+          : plan.id === 'live'
+            ? 'advanced-cohort'
+            : 'advanced-self';
+      onOpenCheckout(mappedId);
+      return;
+    }
+
+    if (typeof document !== 'undefined') {
+      const link = document.createElement('a');
+      link.href = resolved.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  };
+
+  const handlePaymentModeChange = (mode: QeshawyPaymentMode) => {
+    trackEvent('PricingPaymentModeSwitch', { mode });
   };
 
   const handleNewsletterSubmit = (e: React.FormEvent) => {
@@ -103,354 +151,27 @@ export function PricingFaqFooter({
     setNewsletterEmail('');
   };
 
-  const waConsultUrl = buildWhatsAppUrl(
-    `مرحباً م. أحمد القيشاوي، أرغب في الاستفسار عن خدمة: ${selectedConsultService}`,
-    getStoredUtmParams()
-  );
-
   return (
     <>
-      {/* O. SELF-SERVE PRICING & DUAL-TRACK CHECKOUT */}
-      <section
-        id="pricing"
-        className="border-t border-slate-200/80 bg-white py-20 lg:py-24"
-      >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <BlurFadeIn>
-            <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-              <div className="max-w-2xl">
-                <p className="text-xs font-semibold text-[#059669]">
-                  تسجيل فوري وشفاف · بدون تعقيد
-                </p>
-                <h2 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl lg:text-4xl">
-                  اختر مسار الاستثمار المناسب لك
-                </h2>
-                <p className="mt-3 text-sm leading-relaxed text-[#475569] sm:text-base">
-                  وصول فوري للكورسات والأدوات بالدولار أو الجنيه المصري، أو تواصل مباشر
-                  للاستشارات المؤسسية ومكاتب PMO في القاهرة والرياض ودبي.
-                </p>
-              </div>
+      {/* O. WATER-GLASS PRICING SECTION (Modern Growth Lab RTL) */}
+      <QeshawyPricing
+        eyebrow={glassPricing.eyebrow}
+        title={glassPricing.title}
+        description={glassPricing.description}
+        currency={glassPricing.currency}
+        defaultOneTime={glassPricing.defaultOneTime}
+        tilt={glassPricing.tilt}
+        water={glassPricing.water}
+        image={glassPricing.backdropImage}
+        enterpriseUrl={glassPricing.enterpriseUrl}
+        plans={glassPricing.plans}
+        onSelect={handlePlanSelect}
+        onPaymentModeChange={handlePaymentModeChange}
+      />
 
-              {/* Currency Switcher */}
-              <div
-                role="group"
-                aria-label="اختيار العملة"
-                className="inline-flex w-fit items-center rounded-full border border-slate-200 bg-[#F8FAFC] p-1"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleCurrencyToggle('USD')}
-                  aria-pressed={currency === 'USD'}
-                  className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                    currency === 'USD'
-                      ? 'bg-[#0F172A] text-white'
-                      : 'text-[#475569] hover:text-[#0F172A]'
-                  }`}
-                >
-                  <span dir="ltr" className="font-mono-num">
-                    USD $
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleCurrencyToggle('EGP')}
-                  aria-pressed={currency === 'EGP'}
-                  className={`whitespace-nowrap rounded-full px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                    currency === 'EGP'
-                      ? 'bg-[#0F172A] text-white'
-                      : 'text-[#475569] hover:text-[#0F172A]'
-                  }`}
-                >
-                  <span dir="ltr" className="font-mono-num">
-                    EGP
-                  </span>{' '}
-                  ج.م
-                </button>
-              </div>
-            </div>
-          </BlurFadeIn>
-
-          {/* 3-Column Pricing Grid */}
-          <div className="mt-12 grid grid-cols-1 items-stretch gap-6 lg:grid-cols-3">
-            {/* 1. Starter Toolkit ($29) */}
-            <BlurFadeIn delay={0.05}>
-              <div className="flex h-full flex-col justify-between rounded-[24px] border border-slate-200 bg-[#F8FAFC] p-7">
-                <div>
-                  <p className="text-xs font-semibold text-[#0284C7]">
-                    للمبتدئين والطلاب الجامعيين
-                  </p>
-                  <h3 className="mt-2 text-xl font-bold text-[#0F172A]">
-                    حزمة الأدوات والتأسيس
-                  </h3>
-                  <p className="mt-1 text-xs text-[#475569]">Starter Toolkit</p>
-
-                  <div className="mt-5 flex items-baseline gap-2">
-                    <span
-                      data-testid="price-starter"
-                      className="inline-flex items-baseline gap-1.5 text-[#0F172A]"
-                    >
-                      <span dir="ltr" className="font-mono-num text-4xl font-bold">
-                        {formatPriceParts(starterPlan.priceUsd, currency).numberText}
-                      </span>
-                      {formatPriceParts(starterPlan.priceUsd, currency).suffixText && (
-                        <span className="text-lg font-bold">
-                          {formatPriceParts(starterPlan.priceUsd, currency).suffixText}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-xs text-[#475569]">دفع لمرة واحدة</span>
-                  </div>
-
-                  <p className="mt-3 text-sm leading-relaxed text-[#475569]">
-                    ابدأ بأدوات التنفيذ الأساسية: حاسبة ROAS و CAC، قوالب Media Plan،
-                    ودليل قراءة الأرقام لتضع قدمك على الطريق الصحيح.
-                  </p>
-
-                  <ul className="mt-6 space-y-3 border-t border-slate-200 pt-5 text-sm text-[#0F172A]">
-                    {starterPlan.includes.map((item) => (
-                      <li key={item} className="flex items-start gap-2.5">
-                        <Check
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]"
-                          aria-hidden="true"
-                        />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenCheckout('starter-toolkit')}
-                  className="mt-8 inline-flex w-full items-center justify-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0F172A] hover:bg-[#0F172A] hover:text-white cursor-pointer"
-                >
-                  <span>احصل على حزمة الأدوات فوراً</span>
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </BlurFadeIn>
-
-            {/* 2. Featured Dark Card: Advanced Course ($149 / $249 Toggle) */}
-            <BlurFadeIn delay={0.12}>
-              <div className="flex h-full flex-col justify-between rounded-[24px] border border-slate-800 bg-[#0F172A] p-7 text-white shadow-lg">
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-[#10B981]">
-                      الأكثر طلباً · التنفيذ المقيّم
-                    </p>
-                    <span className="text-xs text-slate-300">شهادة Special Course</span>
-                  </div>
-                  <h3 className="mt-2 text-xl font-bold text-white">
-                    الكورس المتقدم — التنفيذ المقيّم
-                  </h3>
-
-                  {/* Tier Switcher */}
-                  <div
-                    role="group"
-                    aria-label="اختيار نظام دراسة الكورس المتقدم"
-                    className="mt-4 grid grid-cols-2 gap-1 rounded-xl bg-slate-800/90 p-1"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onAdvancedTierChange('self-paced')}
-                      aria-pressed={advancedTier === 'self-paced'}
-                      className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                        advancedTier === 'self-paced'
-                          ? 'bg-white text-[#0F172A]'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      ذاتي + الأدوات والمهام
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAdvancedTierChange('cohort')}
-                      aria-pressed={advancedTier === 'cohort'}
-                      className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                        advancedTier === 'cohort'
-                          ? 'bg-[#10B981] text-[#0F172A]'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      الدفعة التطبيقية + تقييم شخصي
-                    </button>
-                  </div>
-
-                  <div className="mt-5 flex items-baseline gap-2">
-                    <span
-                      data-testid="price-advanced"
-                      className="inline-flex items-baseline gap-1.5 text-white"
-                    >
-                      <span dir="ltr" className="font-mono-num text-4xl font-bold">
-                        {formatPriceParts(activeAdvancedPlan.priceUsd, currency).numberText}
-                      </span>
-                      {formatPriceParts(activeAdvancedPlan.priceUsd, currency).suffixText && (
-                        <span className="text-lg font-bold text-slate-200">
-                          {formatPriceParts(activeAdvancedPlan.priceUsd, currency).suffixText}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-xs text-slate-300">
-                      {advancedTier === 'cohort' ? 'دفعة 8 أسابيع + Q&A' : 'وصول مدى الحياة'}
-                    </span>
-                  </div>
-
-                  <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                    {activeAdvancedPlan.subtitle}
-                  </p>
-
-                  <ul className="mt-6 space-y-3 border-t border-slate-800 pt-5 text-sm text-slate-100">
-                    {activeAdvancedPlan.includes.map((item) => (
-                      <li key={item} className="flex items-start gap-2.5">
-                        <Check
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[#10B981]"
-                          aria-hidden="true"
-                        />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenCheckout(activeAdvancedPlan.id)}
-                  className="mt-8 inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#10B981] px-5 py-3.5 text-sm font-bold text-[#0F172A] transition-colors hover:bg-[#34D399] cursor-pointer"
-                >
-                  <span>اشترك الآن وابدأ التطبيق</span>
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-            </BlurFadeIn>
-
-            {/* 3. Corporate PMO Consulting & 1:1 Mentorship */}
-            <BlurFadeIn delay={0.19}>
-              <div className="flex h-full flex-col justify-between rounded-[24px] border border-slate-200 bg-[#F8FAFC] p-7">
-                <div>
-                  <p className="text-xs font-semibold text-[#0284C7]">
-                    القاهرة · الرياض · دبي (حضوري وعن بُعد)
-                  </p>
-                  <h3 className="mt-2 text-xl font-bold text-[#0F172A]">
-                    الاستشارات المؤسسية (PMO) والتوجيه الفردي
-                  </h3>
-                  <div className="mt-5">
-                    <span className="text-2xl font-bold text-[#0F172A]">
-                      حسب نطاق المشروع
-                    </span>
-                    <p className="mt-1 text-xs text-[#475569]">
-                      عرض فني ومالي مخصص بعد مكالمة التشخيص
-                    </p>
-                  </div>
-
-                  {/* Pre-filled Service Selector */}
-                  <div className="mt-5">
-                    <p className="text-xs font-semibold text-[#0F172A]">
-                      اختر نوع الاستشارة المطلوبة:
-                    </p>
-                    <div className="mt-2.5 grid grid-cols-2 gap-2">
-                      {CONSULT_SERVICES.map((srv) => {
-                        const active = selectedConsultService === srv;
-                        return (
-                          <button
-                            key={srv}
-                            type="button"
-                            onClick={() => setSelectedConsultService(srv)}
-                            className={`rounded-xl border px-3 py-2 text-xs font-medium transition-colors cursor-pointer ${
-                              active
-                                ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                                : 'border-slate-200 bg-white text-[#475569] hover:border-slate-300'
-                            }`}
-                          >
-                            {srv}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <ul className="mt-6 space-y-2.5 border-t border-slate-200 pt-5 text-sm text-[#0F172A]">
-                    <li className="flex items-start gap-2.5">
-                      <Check
-                        className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]"
-                        aria-hidden="true"
-                      />
-                      <span>تأسيس وهيكلة مكاتب PMO وتدقيق الفرق التسويقية</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <Check
-                        className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]"
-                        aria-hidden="true"
-                      />
-                      <span>توجيه فردي 1:1 للمؤسسين والتنفيذيين والمهندسين</span>
-                    </li>
-                    <li className="flex items-start gap-2.5">
-                      <Check
-                        className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]"
-                        aria-hidden="true"
-                      />
-                      <span>متابعة مباشرة عبر واتساب ومؤشرات KPIs واضحة</span>
-                    </li>
-                  </ul>
-                </div>
-
-                <div className="mt-8 flex flex-col gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => onOpenConsult(selectedConsultService)}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0F172A] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-slate-800 cursor-pointer"
-                  >
-                    <span>اطلب عرض استشارة ({selectedConsultService})</span>
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <a
-                    href={waConsultUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() =>
-                      trackEvent('ContactWhatsApp', {
-                        source: 'pricing_card',
-                        service: selectedConsultService,
-                      })
-                    }
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-emerald-300 bg-emerald-50 px-5 py-2.5 text-xs font-semibold text-[#059669] transition-colors hover:bg-emerald-100"
-                  >
-                    <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                    <span>
-                      تواصل مباشر عبر واتساب (<span dir="ltr" className="font-mono-num">+201060623482</span>)
-                    </span>
-                  </a>
-                </div>
-              </div>
-            </BlurFadeIn>
-          </div>
-
-          {/* Payment Methods Strip */}
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-[#F8FAFC] px-6 py-4">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
-              <ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-              <span>بوابات دفع آمنة وتفعيل فوري داخل مصر والخليج والعالم:</span>
-            </div>
-            <div
-              dir="ltr"
-              className="flex flex-wrap items-center gap-3 font-mono-num text-xs font-medium text-[#475569]"
-            >
-              {PAYMENT_METHODS.map((pm, idx) => (
-                <React.Fragment key={pm.id}>
-                  <span>{pm.badge}</span>
-                  {idx < PAYMENT_METHODS.length - 1 && (
-                    <span className="text-slate-300" aria-hidden="true">
-                      /
-                    </span>
-                  )}
-                </React.Fragment>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
 
       {/* P. INTERACTIVE FAQ ACCORDION + DARK FINAL CTA BAND WITH ROTATING BADGE */}
-      <section className="border-t border-slate-200/80 bg-[#F8FAFC] py-20 lg:py-24">
+      <section id="faq" className="scroll-mt-24 border-t border-slate-200/80 bg-[#F8FAFC] py-20 lg:py-24">
         <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
           <BlurFadeIn>
             <div className="text-center">
@@ -461,35 +182,113 @@ export function PricingFaqFooter({
             </div>
           </BlurFadeIn>
 
-          <div className="mt-10 divide-y divide-slate-200 rounded-[24px] border border-slate-200 bg-white">
-            {FAQ_ITEMS.map((item, idx) => {
-              const isOpen = openFaqIdx === idx;
-              return (
-                <div key={item.question}>
+          {/* Real-Time FAQ Search Input */}
+          <div className="mt-8">
+            <label htmlFor="faq-search-input" className="sr-only">
+              ابحث في الأسئلة الشائعة
+            </label>
+            <div className="relative">
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#475569]"
+              />
+              <input
+                id="faq-search-input"
+                type="text"
+                role="searchbox"
+                value={faqQuery}
+                onChange={(e) => handleFaqSearchChange(e.target.value)}
+                placeholder="ابحث في الأسئلة الشائعة (مثال: الدفع، InstaPay، الشهادة، المبتدئين، PMO)..."
+                className="w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-11 text-sm text-[#0F172A] placeholder:text-slate-400 transition-colors focus:border-[#10B981] focus:outline-none focus:ring-2 focus:ring-[#10B981]/25"
+              />
+              {faqQuery && (
+                <button
+                  type="button"
+                  onClick={() => handleFaqSearchChange('')}
+                  aria-label="مسح البحث في الأسئلة الشائعة"
+                  className="absolute left-3 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#475569] transition-colors hover:bg-slate-100 hover:text-[#0F172A] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {faqQuery.trim() !== '' && (
+              <p
+                aria-live="polite"
+                className="mt-2.5 px-1 text-xs font-medium text-[#475569]"
+              >
+                عرض{' '}
+                <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
+                  {filteredFaqItems.length}
+                </span>{' '}
+                من أصل{' '}
+                <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
+                  {faqItems.length}
+                </span>{' '}
+                أسئلة
+              </p>
+            )}
+          </div>
+
+          <div className="mt-4 divide-y divide-slate-200 rounded-[24px] border border-slate-200 bg-white">
+            {filteredFaqItems.length > 0 ? (
+              filteredFaqItems.map((item) => {
+                const isOpen = openFaqQuestion === item.question;
+                return (
+                  <div key={item.question}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setOpenFaqQuestion(isOpen ? '' : item.question)
+                      }
+                      className="flex w-full items-center justify-between gap-4 px-6 py-5 text-right transition-colors hover:bg-slate-50/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#10B981]"
+                    >
+                      <span className="text-sm font-bold text-[#0F172A] sm:text-base">
+                        {item.question}
+                      </span>
+                      <ChevronDown
+                        className={`h-5 w-5 shrink-0 text-[#475569] transition-transform duration-200 ${
+                          isOpen ? 'rotate-180 text-[#059669]' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {isOpen && (
+                      <div className="px-6 pb-5 text-sm leading-relaxed text-[#475569]">
+                        {item.answer}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            ) : (
+              <div className="px-6 py-10 text-center">
+                <p className="text-sm font-semibold text-[#0F172A]">
+                  لم نجد سؤالاً مطابقاً لـ «{faqQuery.trim()}»
+                </p>
+                <p className="mt-1.5 text-xs text-[#475569]">
+                  جرّب كلمة بحث أخرى مثل: الدفع، الشهادة، الأدوات، المبتدئين، أو PMO.
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                   <button
                     type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpenFaqIdx(isOpen ? -1 : idx)}
-                    className="flex w-full items-center justify-between gap-4 px-6 py-5 text-right transition-colors hover:bg-slate-50/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#10B981]"
+                    onClick={() => handleFaqSearchChange('')}
+                    className="rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-slate-50 cursor-pointer"
                   >
-                    <span className="text-sm font-bold text-[#0F172A] sm:text-base">
-                      {item.question}
-                    </span>
-                    <ChevronDown
-                      className={`h-5 w-5 shrink-0 text-[#475569] transition-transform duration-200 ${
-                        isOpen ? 'rotate-180 text-[#059669]' : ''
-                      }`}
-                      aria-hidden="true"
-                    />
+                    عرض جميع الأسئلة
                   </button>
-                  {isOpen && (
-                    <div className="px-6 pb-5 text-sm leading-relaxed text-[#475569]">
-                      {item.answer}
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => onOpenConsult('تدقيق تسويقي')}
+                    className="rounded-full bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 cursor-pointer"
+                  >
+                    اسأل فريق القيشاوي مباشرة
+                  </button>
                 </div>
-              );
-            })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -566,185 +365,195 @@ export function PricingFaqFooter({
         </div>
       </section>
 
-      {/* Q. FOOTER (Live Regional Clocks + All 6 Verified Social Links + Newsletter + Giant Wordmark) */}
-      <footer className="border-t border-slate-200 bg-white pt-16 pb-20">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          {/* Live Regional Clocks Bar */}
-          <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 sm:grid-cols-3">
-            <div className="flex items-center justify-between sm:border-l sm:border-slate-200 sm:pl-5">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
-                <Clock className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+      {!hideFooter && (
+        <>
+          {/* Q. RIDGELINE DITHER FOOTER (Qeshawy Brand Identity + Live Clocks + 6 Socials + Newsletter) */}
+      <RidgelineDitherFooter
+        preset="qeshawy"
+        seed={19}
+        ridges={6}
+        pixel={2}
+        mist={0.76}
+        drift={1}
+        interactive
+        altimeter
+        height="680px"
+        sceneMinHeight="250px"
+        name="Qeshawy · م. أحمد القيشاوي"
+        brandHref="#top"
+        tagline="مختبر النمو الحديث • Special Course Academy — مع القيشاوي… التسويق أسهل لما تمشيه صح. كورسات تطبيقية بالأدوات والمهام المقيّمة واستشارات مكاتب PMO في القاهرة والرياض ودبي."
+        topStrip={
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
+            <div className="flex items-center justify-between sm:border-l sm:border-[#DCE8E2] sm:pl-5">
+              <span className="inline-flex items-center gap-2 font-semibold text-[#0F172A]">
+                <Clock className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
                 <span>القاهرة (EET)</span>
-              </div>
-              <span dir="ltr" className="font-mono-num text-sm font-semibold text-[#0F172A]">
+              </span>
+              <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
                 {clocks.cairo}
               </span>
             </div>
-            <div className="flex items-center justify-between sm:border-l sm:border-slate-200 sm:pl-5">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
-                <Clock className="h-4 w-4 text-[#0284C7]" aria-hidden="true" />
+            <div className="flex items-center justify-between sm:border-l sm:border-[#DCE8E2] sm:pl-5">
+              <span className="inline-flex items-center gap-2 font-semibold text-[#0F172A]">
+                <Clock className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
                 <span>الرياض (AST)</span>
-              </div>
-              <span dir="ltr" className="font-mono-num text-sm font-semibold text-[#0F172A]">
+              </span>
+              <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
                 {clocks.riyadh}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-semibold text-[#0F172A]">
-                <Clock className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-2 font-semibold text-[#0F172A]">
+                <Clock className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
                 <span>دبي (GST)</span>
-              </div>
-              <span dir="ltr" className="font-mono-num text-sm font-semibold text-[#0F172A]">
+              </span>
+              <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
                 {clocks.dubai}
               </span>
             </div>
           </div>
-
-          {/* Main Footer Grid */}
-          <div className="mt-12 grid grid-cols-1 gap-10 lg:grid-cols-12">
-            {/* Brand & Contact */}
-            <div className="lg:col-span-4">
-              <p className="text-base font-bold text-[#0F172A]">
-                م. أحمد عمر القيشاوي · Special Course Academy
+        }
+        brandExtra={
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+            <a
+              href={`mailto:${content.general.contactEmail}`}
+              className="inline-flex items-center gap-1.5 font-medium text-[#0F172A] hover:text-[#059669] transition-colors"
+            >
+              <Mail className="h-3.5 w-3.5 text-[#0284C7]" aria-hidden="true" />
+              <span dir="ltr" className="font-mono-num">
+                {content.general.contactEmail}
+              </span>
+            </a>
+            <a
+              href={`https://wa.me/${waDigits}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => trackEvent('ContactWhatsApp', { source: 'footer_phone' })}
+              className="inline-flex items-center gap-1.5 font-medium text-[#0F172A] hover:text-[#059669] transition-colors"
+            >
+              <Phone className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+              <span dir="ltr" className="font-mono-num">
+                {content.general.contactWhatsApp}
+              </span>
+            </a>
+          </div>
+        }
+        socials={socialLinks.map(
+          (soc): RidgelineSocial => ({
+            icon: (['linkedin', 'youtube', 'instagram', 'tiktok', 'facebook', 'snapchat'].includes(
+              soc.id
+            )
+              ? soc.id
+              : 'x') as RidgelineSocialIcon,
+            href: sanitizeUrl(soc.url, '#'),
+            label: `${soc.name} (${soc.handle})`,
+          })
+        )}
+        columns={
+          [
+            {
+              title: 'الأكاديمية والمختبر',
+              links: [
+                { label: 'حاسبة ROAS و CAC', href: '#tools-lab', badge: 'تفاعلي' },
+                { label: 'البرامج والدبلومات', href: '#courses' },
+                { label: 'رحلة التطبيق المنهجي', href: '#process-journey' },
+                { label: 'الأسعار والاشتراك', href: '#pricing' },
+              ],
+            },
+            {
+              title: 'الاستشارات والقصة',
+              links: [
+                {
+                  label: 'تأسيس مكاتب PMO',
+                  onClick: () => onOpenConsult('تأسيس PMO'),
+                },
+                {
+                  label: 'تدقيق تسويقي للشركات',
+                  onClick: () => onOpenConsult('تدقيق تسويقي'),
+                },
+                { label: 'قصة م. أحمد القيشاوي', href: '#qeshawy-story' },
+                { label: 'آراء المتدربين الموثّقة', href: '#student-reviews' },
+                { label: 'نتائج المتدربين', href: '#results' },
+              ],
+            },
+            {
+              title: 'التواصل والإدارة',
+              links: [
+                { label: 'الأسئلة الشائعة', href: '#faq' },
+                { label: 'الاعتمادات والشهادات', href: '#about' },
+                {
+                  label: 'قناة يوتيوب (@qeshawy)',
+                  href: sanitizeUrl(
+                    content.videos.youtubeChannelUrl,
+                    'https://youtube.com/@qeshawy'
+                  ),
+                  external: true,
+                },
+              ],
+            },
+          ] as RidgelineColumn[]
+        }
+        middleSlot={
+          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-[#DCE8E2] bg-white/75 p-4 sm:flex-row sm:items-center">
+            <div>
+              <p className="text-xs font-bold text-[#0F172A]">
+                النشرة الأسبوعية لمختبر النمو الحديث
               </p>
-              <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-                مختبر النمو الحديث لتعليم تسويق النمو والميديا باينج بالتنفيذ والأدوات
-                والمهام المقيّمة، واستشارات مكاتب PMO في القاهرة والرياض ودبي.
+              <p className="mt-0.5 text-xs text-[#475569]">
+                دراسة حالة حقيقية أو أداة تنفيذ مجانية كل أسبوع من أسواق القاهرة والرياض ودبي.
               </p>
-              <div className="mt-5 space-y-2.5 text-sm">
-                <a
-                  href="mailto:info@qeshawy.com"
-                  className="flex items-center gap-2 text-[#0F172A] hover:text-[#059669]"
-                >
-                  <Mail className="h-4 w-4 text-[#0284C7]" aria-hidden="true" />
-                  <span dir="ltr" className="font-mono-num">
-                    info@qeshawy.com
-                  </span>
-                </a>
-                <a
-                  href="https://wa.me/201060623482"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => trackEvent('ContactWhatsApp', { source: 'footer_phone' })}
-                  className="flex items-center gap-2 text-[#0F172A] hover:text-[#059669]"
-                >
-                  <Phone className="h-4 w-4 text-[#059669]" aria-hidden="true" />
-                  <span dir="ltr" className="font-mono-num">
-                    +201060623482
-                  </span>
-                </a>
-              </div>
             </div>
-
-            {/* 6 Verified Social Channels */}
-            <div className="lg:col-span-4">
-              <h3 className="text-sm font-bold text-[#0F172A]">
-                القنوات الرسمية الموثقة
-              </h3>
-              <ul className="mt-4 grid grid-cols-2 gap-2.5 text-sm">
-                {SOCIAL_LINKS.map((soc) => (
-                  <li key={soc.id}>
-                    <a
-                      href={soc.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex flex-col rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 transition-colors hover:border-[#10B981] hover:bg-white"
-                    >
-                      <span className="text-xs font-semibold text-[#0F172A]">
-                        {soc.name}
-                      </span>
-                      <span
-                        dir="ltr"
-                        className="font-mono-num truncate text-[11px] text-[#475569] text-right"
-                      >
-                        {soc.handle}
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            {/* Newsletter Signup */}
-            <div className="lg:col-span-4">
-              <h3 className="text-sm font-bold text-[#0F172A]">
-                انضمام للنشرة المتخصصة
-              </h3>
-              <p className="mt-2 text-xs leading-relaxed text-[#475569]">
-                رسالة أسبوعية واحدة تحتوي على دراسة حالة حقيقية، أداة مجانية، أو تحليل
-                حملة من أسواق القاهرة والرياض ودبي.
+            {newsletterSuccess ? (
+              <p
+                role="status"
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-[#059669]"
+              >
+                تم تسجيل بريدك بنجاح في النشرة الأسبوعية.
               </p>
-
-              {newsletterSuccess ? (
-                <div
-                  role="status"
-                  className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-semibold text-[#059669]"
-                >
-                  تم تسجيل بريدك بنجاح في نشرة مختبر القيشاوي الأسبوعية.
-                </div>
-              ) : (
-                <form onSubmit={handleNewsletterSubmit} noValidate className="mt-4">
-                  <label htmlFor="newsletter-email" className="sr-only">
-                    البريد الإلكتروني للنشرة
-                  </label>
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                      id="newsletter-email"
-                      type="email"
-                      dir="ltr"
-                      value={newsletterEmail}
-                      onChange={(e) => setNewsletterEmail(e.target.value)}
-                      placeholder="you@company.com"
-                      className="flex-1 rounded-full border border-slate-300 bg-[#F8FAFC] px-4 py-2.5 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#10B981] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#10B981]/30"
-                    />
-                    <button
-                      type="submit"
-                      className="whitespace-nowrap rounded-full bg-[#0F172A] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 cursor-pointer"
-                    >
-                      انضمام للنشرة
-                    </button>
-                  </div>
+            ) : (
+              <form
+                onSubmit={handleNewsletterSubmit}
+                noValidate
+                className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
+              >
+                <label htmlFor="newsletter-email" className="sr-only">
+                  البريد الإلكتروني للنشرة
+                </label>
+                <div className="flex flex-col">
+                  <input
+                    id="newsletter-email"
+                    type="email"
+                    dir="ltr"
+                    value={newsletterEmail}
+                    onChange={(e) => setNewsletterEmail(e.target.value)}
+                    placeholder="you@company.com"
+                    className="w-full sm:w-56 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs text-[#0F172A] placeholder:text-slate-400 focus:border-[#10B981] focus:outline-none focus:ring-2 focus:ring-[#10B981]/30"
+                  />
                   {newsletterError && (
-                    <p role="alert" className="mt-2 text-xs font-medium text-red-600">
+                    <p role="alert" className="mt-1 text-[11px] font-medium text-red-600">
                       {newsletterError}
                     </p>
                   )}
-                </form>
-              )}
-            </div>
+                </div>
+                <button
+                  type="submit"
+                  className="whitespace-nowrap rounded-full bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#059669] cursor-pointer"
+                >
+                  انضمام للنشرة
+                </button>
+              </form>
+            )}
           </div>
+        }
+        copyright="© 2026 Qeshawy — مختبر النمو الحديث • Special Course Academy. جميع الحقوق محفوظة."
+        credit={{
+          prefix: 'القيادة. والأثر —',
+          label: 'القاهرة · الرياض · دبي',
+          href: '#top',
+        }}
+      />
 
-          {/* Copyright Row */}
-          <div className="mt-12 flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 pt-6 text-xs text-[#475569]">
-            <p>
-              © <span dir="ltr" className="font-mono-num">2026</span> Qeshawy — مختبر
-              النمو الحديث • Special Course Academy. جميع الحقوق محفوظة.
-            </p>
-            <div className="flex items-center gap-4">
-              <a href="#courses" className="hover:text-[#0F172A]">
-                الكورسات
-              </a>
-              <a href="#pricing" className="hover:text-[#0F172A]">
-                الأسعار
-              </a>
-              <a href="#about" className="hover:text-[#0F172A]">
-                الاعتمادات
-              </a>
-            </div>
-          </div>
-
-          {/* Giant Subtle Edge-to-Edge QESHAWY Wordmark */}
-          <div
-            aria-hidden="true"
-            dir="ltr"
-            className="mt-8 select-none overflow-hidden text-center font-mono-num text-[clamp(3.2rem,14vw,11.5rem)] font-bold leading-[0.88] tracking-[0.06em] text-slate-900/[0.06]"
-          >
-            QESHAWY
-          </div>
-        </div>
-      </footer>
-
-      {/* Floating WhatsApp Button (strictly for consulting/PMO inquiries, bottom-6 left-6) */}
+      {/* Floating WhatsApp Button (strictly for consulting/PMO inquiries, sits cleanly beside the 52px Back-to-Top button on sm+) */}
       <a
         href={buildWhatsAppUrl(
           'مرحباً م. أحمد القيشاوي، أرغب في الاستفسار عن استشارات الشركات (PMO) أو التوجيه الفردي.',
@@ -754,11 +563,13 @@ export function PricingFaqFooter({
         rel="noopener noreferrer"
         onClick={() => trackEvent('ContactWhatsApp', { source: 'floating_pmo_button' })}
         aria-label="استشارات PMO عبر واتساب"
-        className="fixed bottom-6 left-6 z-40 inline-flex items-center gap-2 rounded-full bg-[#10B981] px-4 py-3 text-xs font-bold text-[#0F172A] shadow-lg transition-transform hover:scale-105 hover:bg-[#059669] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#059669]"
+        className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-[calc(max(1.5rem,env(safe-area-inset-left))+64px)] z-40 hidden sm:inline-flex items-center gap-2 rounded-full bg-[#029CE2] px-4 py-3 text-xs font-bold text-white shadow-lg transition-transform hover:scale-105 hover:bg-[#0284C7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#029CE2]"
       >
         <MessageCircle className="h-4 w-4" aria-hidden="true" />
-        <span className="hidden sm:inline whitespace-nowrap">استشارات PMO (واتساب)</span>
+        <span className="whitespace-nowrap">استشارات PMO (واتساب)</span>
       </a>
+        </>
+      )}
     </>
   );
 }

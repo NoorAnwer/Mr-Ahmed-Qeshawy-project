@@ -1,3 +1,10 @@
+import {
+  detectTrafficChannelFromVisit,
+  parseReferralFromSearch,
+  type StoredReferralAttribution,
+  type TrafficChannel,
+} from './marketingAffiliate';
+
 export type TrackingEventName =
   | 'ViewContent'
   | 'InitiateCheckout'
@@ -7,7 +14,14 @@ export type TrackingEventName =
   | 'CurrencySwitch'
   | 'SegmentSelect'
   | 'LeadConsult'
-  | 'NewsletterSignup';
+  | 'NewsletterSignup'
+  | 'ToolCalculate'
+  | 'SampleGraderSubmit'
+  | 'LeadToolUnlock'
+  | 'DownloadInvoice'
+  | 'ThemeSwitch'
+  | 'PricingPlanSelect'
+  | 'PricingPaymentModeSwitch';
 
 export interface UtmParams {
   utm_source?: string;
@@ -25,6 +39,8 @@ export interface TrackingPayload {
 }
 
 const UTM_STORAGE_KEY = 'qeshawy_utm_attribution_v1';
+const REFERRAL_STORAGE_KEY = 'qeshawy_affiliate_ref_v1';
+const VISIT_TRACKED_KEY = 'qeshawy_visit_tracked_v1';
 const EVENT_LOG_KEY = 'qeshawy_tracking_events_v1';
 const WHATSAPP_NUMBER = '201060623482';
 
@@ -82,6 +98,68 @@ export function getStoredUtmParams(): UtmParams {
     return stored ? (JSON.parse(stored) as UtmParams) : {};
   } catch {
     return {};
+  }
+}
+
+export function captureAffiliateAndTraffic(): {
+  referral: StoredReferralAttribution | null;
+  channel: TrafficChannel;
+} {
+  if (typeof window === 'undefined') {
+    return { referral: null, channel: 'direct' };
+  }
+  const search = window.location.search || '';
+  const referrer = typeof document !== 'undefined' ? document.referrer || '' : '';
+  const channel = detectTrafficChannelFromVisit(search, referrer);
+  const parsed = parseReferralFromSearch(search, referrer);
+
+  let activeReferral: StoredReferralAttribution | null = null;
+  try {
+    if (parsed && (parsed.marketerSlug || parsed.discountCode || parsed.channel !== 'direct')) {
+      window.localStorage.setItem(REFERRAL_STORAGE_KEY, JSON.stringify(parsed));
+      activeReferral = parsed;
+    } else {
+      const saved = window.localStorage.getItem(REFERRAL_STORAGE_KEY);
+      if (saved) {
+        activeReferral = JSON.parse(saved) as StoredReferralAttribution;
+      }
+    }
+  } catch {
+    // Ignore storage quota issues
+  }
+
+  // Record one visit per tab session (or whenever an affiliate/paid campaign link is explicitly opened)
+  try {
+    const signature = `${channel}|${parsed?.marketerSlug || ''}|${search}`;
+    const prevSig = window.sessionStorage.getItem(VISIT_TRACKED_KEY);
+    if (prevSig !== signature && !window.location.pathname.startsWith('/admin')) {
+      window.sessionStorage.setItem(VISIT_TRACKED_KEY, signature);
+      void fetch('/api/marketing/track-visit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel,
+          marketerSlug: parsed?.marketerSlug || activeReferral?.marketerSlug || '',
+        }),
+        keepalive: true,
+      }).catch(() => {
+        // Ignore offline/network tracking failures
+      });
+    }
+  } catch {
+    // Ignore tracking storage errors
+  }
+
+  return { referral: activeReferral, channel };
+}
+
+export function getStoredReferralAttribution(): StoredReferralAttribution | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(REFERRAL_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as StoredReferralAttribution) : null;
+  } catch {
+    return null;
   }
 }
 

@@ -7,25 +7,53 @@ import {
   MessageCircle,
   Play,
   Lock,
+  Download,
+  FileText,
+  Loader2,
+  Tag,
+  MapPin,
 } from 'lucide-react';
 import {
-  CHECKOUT_PLANS,
   CheckoutPlan,
+  ConsultBriefRecord,
   CurrencyCode,
+  OrderInvoiceRecord,
   PAYMENT_METHODS,
   PaymentMethodId,
-  formatPrice,
+  buildConsultBriefHtml,
+  buildOrderInvoiceHtml,
+  buildOrderWhatsAppMessage,
+  convertPrice,
   isValidEmail,
   validateCheckoutForm,
   validateConsultForm,
 } from '../lib/pricing';
+import { triggerBrowserDownload } from '../lib/growthLabTools';
 import {
   buildWhatsAppUrl,
+  getStoredReferralAttribution,
   getStoredUtmParams,
   trackEvent,
 } from '../lib/tracking';
-import { MEDIA_ASSETS } from '../lib/data';
+import {
+  createConsultLeadInFirestore,
+  createOrderLeadInFirestore,
+} from '../lib/crmLeads';
+import {
+  inferBuyerLocationFromCurrency,
+  normalizePromoCode,
+  validateAndApplyDiscountCode,
+  type AppliedDiscountResult,
+} from '../lib/marketingAffiliate';
+import { useSiteContent } from '../context/SiteContentContext';
+import { formatDynamicPrice, sanitizeUrl } from '../lib/siteContent';
+import {
+  REGIONAL_CURRENCY_META,
+  calculateRegionalInstallment,
+  getRankedPaymentMethodsForCurrency,
+} from '../lib/currencyConverter';
 import { SafeImage } from './MotionPrimitives';
+import { RegionalCurrencyBar } from './RegionalCurrencyBar';
 
 /* ============================================================================
    1. INSTANT SELF-SERVE CHECKOUT MODAL
@@ -43,18 +71,63 @@ export function CheckoutModal({
   onCurrencyChange,
   onClose,
 }: CheckoutModalProps) {
+  const { content } = useSiteContent();
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>('card');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>(
+    () => REGIONAL_CURRENCY_META[currency].defaultPaymentMethod
+  );
+  const [userPickedPayment, setUserPickedPayment] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [confirmedOrderId, setConfirmedOrderId] = useState<string | null>(null);
+  const [confirmedOrder, setConfirmedOrder] = useState<OrderInvoiceRecord | null>(
+    null
+  );
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [orderSyncStatus, setOrderSyncStatus] = useState<'synced' | 'local' | null>(null);
+  const [invoiceDownloaded, setInvoiceDownloaded] = useState(false);
+  const [buyerLocation, setBuyerLocation] = useState<string>(() =>
+    inferBuyerLocationFromCurrency(currency)
+  );
+  const [discountInput, setDiscountInput] = useState('');
+  const [appliedDiscount, setAppliedDiscount] = useState<AppliedDiscountResult | null>(null);
+  const [discountError, setDiscountError] = useState('');
+
+  const plan = planId ? content.pricing.plans[planId] : null;
+  const rates = content.pricing.rates;
 
   useEffect(() => {
-    if (planId) {
+    if (planId && plan) {
       setErrors({});
-      setConfirmedOrderId(null);
-      const plan = CHECKOUT_PLANS[planId];
+      setConfirmedOrder(null);
+      setOrderSyncStatus(null);
+      setSubmittingOrder(false);
+      setInvoiceDownloaded(false);
+      setUserPickedPayment(false);
+      setPaymentMethod(REGIONAL_CURRENCY_META[currency].defaultPaymentMethod);
+      setBuyerLocation(inferBuyerLocationFromCurrency(currency));
+      setDiscountError('');
+
+      // Auto-apply affiliate referral discount code when visitor arrived via a marketer link
+      const storedRef = getStoredReferralAttribution();
+      if (storedRef?.discountCode) {
+        setDiscountInput(storedRef.discountCode);
+        const result = validateAndApplyDiscountCode(
+          storedRef.discountCode,
+          plan.id,
+          plan.priceUsd,
+          content.marketing
+        );
+        if (result.valid) {
+          setAppliedDiscount(result);
+        } else {
+          setAppliedDiscount(null);
+        }
+      } else {
+        setDiscountInput('');
+        setAppliedDiscount(null);
+      }
+
       trackEvent('InitiateCheckout', {
         plan_id: plan.id,
         plan_name: plan.name,
@@ -62,13 +135,58 @@ export function CheckoutModal({
         currency,
       });
     }
-  }, [planId, currency]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planId]);
 
-  if (!planId) return null;
-  const plan = CHECKOUT_PLANS[planId];
+  useEffect(() => {
+    if (!planId || userPickedPayment) return;
+    setPaymentMethod(REGIONAL_CURRENCY_META[currency].defaultPaymentMethod);
+    setBuyerLocation(inferBuyerLocationFromCurrency(currency));
+  }, [currency, planId, userPickedPayment]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  if (!planId || !plan) return null;
+
+  const finalPriceUsd = appliedDiscount?.valid
+    ? appliedDiscount.finalPriceUsd
+    : plan.priceUsd;
+  const discountAmountUsd = appliedDiscount?.valid
+    ? appliedDiscount.discountAmountUsd
+    : 0;
+
+  const handleApplyDiscount = () => {
+    const code = normalizePromoCode(discountInput);
+    const result = validateAndApplyDiscountCode(
+      code,
+      plan.id,
+      plan.priceUsd,
+      content.marketing
+    );
+    if (result.valid) {
+      setAppliedDiscount(result);
+      setDiscountError('');
+      setDiscountInput(result.code);
+    } else {
+      setAppliedDiscount(null);
+      setDiscountError(result.error || 'كود الخصم غير صالح.');
+    }
+  };
+
+  const handleRemoveDiscount = () => {
+    setAppliedDiscount(null);
+    setDiscountInput('');
+    setDiscountError('');
+  };
+
+  const rankedMethods = getRankedPaymentMethodsForCurrency(currency);
+  const installmentPreview = calculateRegionalInstallment(
+    finalPriceUsd,
+    currency,
+    rates
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingOrder) return;
     const validation = validateCheckoutForm({
       fullName,
       email,
@@ -81,16 +199,133 @@ export function CheckoutModal({
     }
 
     setErrors({});
+    setSubmittingOrder(true);
     const orderId = `QSH-${Math.floor(100000 + Math.random() * 900000)}`;
-    setConfirmedOrderId(orderId);
+    const nowIso = new Date().toISOString();
+    const issuedAt = nowIso.slice(0, 10);
+    const pmObj =
+      PAYMENT_METHODS.find((m) => m.id === paymentMethod) ?? PAYMENT_METHODS[0];
+    const storedRef = getStoredReferralAttribution();
+    const linkedAffiliateId = appliedDiscount?.affiliateId || storedRef?.marketerId || '';
+    const linkedAffiliateName = appliedDiscount?.affiliateName || storedRef?.marketerName || '';
+    const linkedAffiliateSlug = appliedDiscount?.affiliateSlug || storedRef?.marketerSlug || '';
+    const trafficSource =
+      linkedAffiliateId || linkedAffiliateSlug || appliedDiscount?.code
+        ? 'affiliate'
+        : storedRef?.channel || 'direct';
+    const safeLocation = buyerLocation.trim() || inferBuyerLocationFromCurrency(currency);
+
+    const orderRecord: OrderInvoiceRecord = {
+      orderId,
+      issuedAt,
+      fullName: fullName.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      planId: plan.id,
+      planName: plan.name,
+      billingNote: plan.billingNote,
+      includes: plan.includes,
+      priceUsd: finalPriceUsd,
+      currency,
+      paymentMethodLabel: pmObj.label,
+    };
+
+    const rate = currency === 'USD' ? 1 : rates[currency];
+    const amountLocal =
+      currency === 'USD'
+        ? Math.round(finalPriceUsd)
+        : Math.round(finalPriceUsd * (Number.isFinite(rate) && rate > 0 ? rate : 1)) ||
+          convertPrice(finalPriceUsd, currency);
+
+    const syncResult = await createOrderLeadInFirestore({
+      orderId,
+      fullName: orderRecord.fullName,
+      email: orderRecord.email,
+      phone: orderRecord.phone,
+      planId: plan.id,
+      planName: plan.name,
+      priceUsd: finalPriceUsd,
+      currency,
+      amountLocal,
+      paymentMethod,
+      paymentMethodLabel: pmObj.label,
+      issuedAt,
+      utm: getStoredUtmParams(),
+      originalPriceUsd: plan.priceUsd,
+      discountCode: appliedDiscount?.valid ? appliedDiscount.code : '',
+      discountPercent: appliedDiscount?.valid ? appliedDiscount.discountPercent : 0,
+      discountAmountUsd,
+      affiliateId: linkedAffiliateId,
+      affiliateName: linkedAffiliateName,
+      affiliateSlug: linkedAffiliateSlug,
+      buyerLocation: safeLocation,
+      purchasedAtIso: nowIso,
+      trafficSource,
+    });
+
+    setOrderSyncStatus(syncResult.saved ? 'synced' : 'local');
+    setConfirmedOrder(orderRecord);
+    setSubmittingOrder(false);
+
+    try {
+      const existingRaw = window.localStorage.getItem('qeshawy_orders_v1');
+      const existing = existingRaw ? JSON.parse(existingRaw) : [];
+      existing.unshift({
+        ...orderRecord,
+        originalPriceUsd: plan.priceUsd,
+        discountCode: appliedDiscount?.valid ? appliedDiscount.code : '',
+        discountPercent: appliedDiscount?.valid ? appliedDiscount.discountPercent : 0,
+        discountAmountUsd,
+        affiliateId: linkedAffiliateId,
+        affiliateName: linkedAffiliateName,
+        affiliateSlug: linkedAffiliateSlug,
+        buyerLocation: safeLocation,
+        purchasedAtIso: nowIso,
+        trafficSource,
+      });
+      window.localStorage.setItem(
+        'qeshawy_orders_v1',
+        JSON.stringify(existing.slice(0, 30))
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+
     trackEvent('Purchase', {
       order_id: orderId,
       plan_id: plan.id,
-      value_usd: plan.priceUsd,
+      value_usd: finalPriceUsd,
+      original_value_usd: plan.priceUsd,
+      discount_code: appliedDiscount?.code || '',
+      affiliate_slug: linkedAffiliateSlug,
+      buyer_location: safeLocation,
       currency,
       payment_method: paymentMethod,
+      crm_synced: syncResult.saved,
     });
   };
+
+  const handleDownloadInvoice = () => {
+    if (!confirmedOrder) return;
+    const html = buildOrderInvoiceHtml(confirmedOrder);
+    triggerBrowserDownload(
+      `Qeshawy-Invoice-${confirmedOrder.orderId}.html`,
+      html,
+      'text/html;charset=utf-8'
+    );
+    setInvoiceDownloaded(true);
+    trackEvent('DownloadInvoice', {
+      order_id: confirmedOrder.orderId,
+      currency: confirmedOrder.currency,
+    });
+  };
+
+  const checkoutWhatsAppUrl = confirmedOrder
+    ? buildWhatsAppUrl(
+        buildOrderWhatsAppMessage(confirmedOrder),
+        getStoredUtmParams()
+      )
+    : '#';
 
   return (
     <div
@@ -109,8 +344,8 @@ export function CheckoutModal({
           <X className="h-4 w-4" />
         </button>
 
-        {confirmedOrderId ? (
-          <div className="py-4 text-center">
+        {confirmedOrder ? (
+          <div className="py-3 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-[#059669]">
               <CheckCircle2 className="h-8 w-8" />
             </div>
@@ -121,38 +356,113 @@ export function CheckoutModal({
               تم تأكيد تسجيلك بنجاح!
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-              أهلاً بك يا <strong className="text-[#0F172A]">{fullName}</strong> في مختبر
-              النمو الحديث. تم إرسال تفاصيل الدخول وحزمة الأدوات إلى بريدك{' '}
-              <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
-                {email}
-              </span>
-              .
+              أهلاً بك يا <strong className="text-[#0F172A]">{confirmedOrder.fullName}</strong>{' '}
+              في مختبر النمو الحديث. يمكنك تحميل فاتورتك الرسمية الآن أو إرسال رقم الطلب
+              عبر واتساب لتفعيل الوصول الفوري لحزمة الأدوات والمنصة.
             </p>
-            <div className="mt-6 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 text-right text-xs space-y-2">
-              <div className="flex justify-between">
+
+            <div className="mt-5 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 text-right text-xs space-y-2">
+              <div className="flex justify-between gap-2">
                 <span className="text-[#475569]">رقم الطلب:</span>
-                <span dir="ltr" className="font-mono-num font-bold text-[#0F172A]">
-                  {confirmedOrderId}
+                <span
+                  dir="ltr"
+                  data-testid="confirmed-order-id"
+                  className="font-mono-num font-bold text-[#0F172A]"
+                >
+                  {confirmedOrder.orderId}
                 </span>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between gap-2">
                 <span className="text-[#475569]">البرنامج:</span>
-                <span className="font-semibold text-[#0F172A]">{plan.name}</span>
+                <span className="font-semibold text-[#0F172A] text-left">
+                  {confirmedOrder.planName}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#475569]">المبلغ:</span>
-                <span dir="ltr" className="font-mono-num font-bold text-[#059669]">
-                  {formatPrice(plan.priceUsd, currency)}
+              <div className="flex justify-between gap-2">
+                <span className="text-[#475569]">وسيلة الدفع:</span>
+                <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
+                  {confirmedOrder.paymentMethodLabel}
+                </span>
+              </div>
+              <div className="flex justify-between gap-2 border-t border-slate-200 pt-2">
+                <span className="text-[#475569]">المبلغ المستحق ({confirmedOrder.currency}):</span>
+                <span
+                  dir="ltr"
+                  data-testid="confirmed-order-amount"
+                  className="font-mono-num font-bold text-[#059669]"
+                >
+                  {formatDynamicPrice(
+                    confirmedOrder.priceUsd,
+                    confirmedOrder.currency,
+                    rates
+                  )}
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="mt-6 w-full rounded-full bg-[#0F172A] px-6 py-3 text-sm font-semibold text-white hover:bg-slate-800 cursor-pointer"
-            >
-              العودة إلى المنصة
-            </button>
+
+            {orderSyncStatus === 'synced' && (
+              <p
+                role="status"
+                data-testid="order-crm-sync-badge"
+                className="mt-3 text-xs font-semibold text-[#059669]"
+              >
+                تم تسجيل طلبك مباشرة في نظام المتابعة لدى فريق الأكاديمية.
+              </p>
+            )}
+            {orderSyncStatus === 'local' && (
+              <p
+                role="status"
+                data-testid="order-crm-sync-badge"
+                className="mt-3 text-xs font-medium text-amber-700"
+              >
+                تم حفظ الطلب على جهازك — يمكنك إرساله عبر واتساب لتأكيد التفعيل فوراً.
+              </p>
+            )}
+
+            {invoiceDownloaded && (
+              <p
+                role="status"
+                className="mt-2 text-xs font-semibold text-[#059669]"
+              >
+                تم تحميل الفاتورة ({confirmedOrder.orderId}) — يمكنك فتحها وطباعتها كـ PDF في أي وقت.
+              </p>
+            )}
+
+            <div className="mt-5 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={handleDownloadInvoice}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0F172A] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-slate-800 cursor-pointer"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>تحميل الفاتورة الرسمية (Invoice / PDF)</span>
+              </button>
+
+              <a
+                href={checkoutWhatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  trackEvent('ContactWhatsApp', {
+                    source: 'checkout_confirmed_handoff',
+                    order_id: confirmedOrder.orderId,
+                    currency: confirmedOrder.currency,
+                  })
+                }
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#10B981] px-5 py-3 text-sm font-bold text-[#0F172A] transition-colors hover:bg-[#059669] hover:text-white"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                <span>تأكيد الطلب وتفعيل الوصول عبر واتساب</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-full rounded-full border border-slate-300 px-6 py-2.5 text-xs font-semibold text-[#475569] hover:bg-slate-50 hover:text-[#0F172A] cursor-pointer"
+              >
+                العودة إلى المنصة
+              </button>
+            </div>
           </div>
         ) : (
           <div>
@@ -166,37 +476,66 @@ export function CheckoutModal({
               {plan.name}
             </h3>
 
-            {/* Order Summary Bar */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4">
-              <div>
-                <p className="text-xs text-[#475569]">{plan.billingNote}</p>
+            {/* Order Summary Bar with Instant 4-Currency Regional Conversion */}
+            <div className="mt-4 space-y-3 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                  <p className="text-xs text-[#475569]">{plan.billingNote}</p>
+                  <p
+                    dir="ltr"
+                    data-testid="checkout-modal-price"
+                    className="font-mono-num tabular-nums mt-0.5 text-2xl font-bold text-[#0F172A] text-right flex items-baseline gap-2"
+                  >
+                    <span>{formatDynamicPrice(finalPriceUsd, currency, rates)}</span>
+                    {appliedDiscount?.valid && (
+                      <span className="text-sm font-medium text-[#64748B] line-through">
+                        {formatDynamicPrice(plan.priceUsd, currency, rates)}
+                      </span>
+                    )}
+                  </p>
+                  {appliedDiscount?.valid && (
+                    <p
+                      data-testid="checkout-discount-applied-badge"
+                      className="mt-1 text-[11px] font-bold text-[#059669]"
+                    >
+                      تم تطبيق كود {appliedDiscount.code} (خصم {appliedDiscount.discountPercent}% · وفرت{' '}
+                      {formatDynamicPrice(discountAmountUsd, currency, rates)})
+                    </p>
+                  )}
+                </div>
+                {currency !== 'USD' && (
+                  <span className="text-xs text-[#475569]">
+                    السعر المرجعي:{' '}
+                    <strong dir="ltr" className="font-mono-num text-[#0F172A]">
+                      ${finalPriceUsd} USD
+                    </strong>
+                  </span>
+                )}
+              </div>
+
+              {installmentPreview && (
                 <p
-                  dir="ltr"
-                  className="font-mono-num mt-0.5 text-2xl font-bold text-[#0F172A] text-right"
+                  data-testid="checkout-installment-preview"
+                  className="text-xs font-medium text-[#334155]"
                 >
-                  {formatPrice(plan.priceUsd, currency)}
+                  {installmentPreview.summaryArabic}
                 </p>
-              </div>
-              <div className="flex items-center gap-1 rounded-full border border-slate-200 bg-white p-1">
-                <button
-                  type="button"
-                  onClick={() => onCurrencyChange('USD')}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer ${
-                    currency === 'USD' ? 'bg-[#0F172A] text-white' : 'text-[#475569]'
-                  }`}
-                >
-                  USD $
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCurrencyChange('EGP')}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold cursor-pointer ${
-                    currency === 'EGP' ? 'bg-[#0F172A] text-white' : 'text-[#475569]'
-                  }`}
-                >
-                  EGP ج.م
-                </button>
-              </div>
+              )}
+
+              <RegionalCurrencyBar
+                variant="modal"
+                currency={currency}
+                rates={rates}
+                referenceUsd={finalPriceUsd}
+                onChange={(next) => {
+                  onCurrencyChange(next);
+                  trackEvent('CurrencySwitch', {
+                    currency: next,
+                    source: 'checkout_modal',
+                  });
+                }}
+                ariaLabel="تبديل عملة الفاتورة"
+              />
             </div>
 
             <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-4">
@@ -270,22 +609,32 @@ export function CheckoutModal({
                 </div>
               </div>
 
-              {/* Payment Method Selection */}
+              {/* Payment Method Selection (Ranked by Active Regional Currency) */}
               <div>
-                <span className="block text-xs font-semibold text-[#0F172A]">
-                  وسيلة الدفع المفضلة
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-xs font-semibold text-[#0F172A]">
+                    وسيلة الدفع المفضلة ({REGIONAL_CURRENCY_META[currency].hubCity})
+                  </span>
+                  <span className="text-[10.5px] text-[#64748B]">
+                    مرتبة تلقائياً حسب عملتك المختارة
+                  </span>
+                </div>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {PAYMENT_METHODS.map((pm) => {
+                  {rankedMethods.map((pm) => {
                     const selected = paymentMethod === pm.id;
                     return (
                       <button
                         key={pm.id}
                         type="button"
-                        onClick={() => setPaymentMethod(pm.id)}
+                        data-testid={`checkout-pm-${pm.id}`}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setPaymentMethod(pm.id);
+                          setUserPickedPayment(true);
+                        }}
                         className={`rounded-xl border px-3 py-2 text-right transition-colors cursor-pointer ${
                           selected
-                            ? 'border-[#10B981] bg-emerald-50 text-[#0F172A]'
+                            ? 'border-[#0F172A] bg-slate-100 text-[#0F172A]'
                             : 'border-slate-200 bg-white text-[#475569] hover:border-slate-300'
                         }`}
                       >
@@ -293,7 +642,7 @@ export function CheckoutModal({
                           {pm.label}
                         </span>
                         <span className="block text-[10px] text-[#475569]">
-                          {pm.region}
+                          {pm.recommended ? `${pm.region} · مقترح` : pm.region}
                         </span>
                       </button>
                     );
@@ -301,11 +650,95 @@ export function CheckoutModal({
                 </div>
               </div>
 
+              {/* Discount Code & Buyer Location */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="checkout-discount-code"
+                    className="flex items-center gap-1 text-xs font-semibold text-[#0F172A]"
+                  >
+                    <Tag className="h-3.5 w-3.5 text-[#029CE2]" aria-hidden="true" />
+                    <span>كود الخصم أو كود المسوّق</span>
+                  </label>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <input
+                      id="checkout-discount-code"
+                      type="text"
+                      dir="ltr"
+                      value={discountInput}
+                      onChange={(e) => {
+                        setDiscountInput(e.target.value.toUpperCase());
+                        if (discountError) setDiscountError('');
+                      }}
+                      placeholder="مثال: AHMED15"
+                      data-testid="checkout-discount-input"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono uppercase text-[#0F172A] focus:border-[#029CE2] focus:outline-none focus:ring-2 focus:ring-[#029CE2]/25"
+                    />
+                    {appliedDiscount?.valid ? (
+                      <button
+                        type="button"
+                        onClick={handleRemoveDiscount}
+                        data-testid="checkout-remove-discount-btn"
+                        className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                      >
+                        إزالة
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleApplyDiscount}
+                        data-testid="checkout-apply-discount-btn"
+                        className="rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                      >
+                        تطبيق
+                      </button>
+                    )}
+                  </div>
+                  {discountError && (
+                    <p role="alert" className="mt-1 text-[11px] font-medium text-red-600">
+                      {discountError}
+                    </p>
+                  )}
+                  {appliedDiscount?.valid && appliedDiscount.affiliateName && (
+                    <p className="mt-1 text-[11px] text-[#059669]">
+                      مرتبط بالشريك: <strong>{appliedDiscount.affiliateName}</strong>
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="checkout-location"
+                    className="flex items-center gap-1 text-xs font-semibold text-[#0F172A]"
+                  >
+                    <MapPin className="h-3.5 w-3.5 text-[#029CE2]" aria-hidden="true" />
+                    <span>المدينة / الدولة</span>
+                  </label>
+                  <input
+                    id="checkout-location"
+                    type="text"
+                    value={buyerLocation}
+                    onChange={(e) => setBuyerLocation(e.target.value)}
+                    placeholder="Cairo, Egypt"
+                    data-testid="checkout-location-input"
+                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A] focus:border-[#029CE2] focus:outline-none focus:ring-2 focus:ring-[#029CE2]/25"
+                  />
+                </div>
+              </div>
+
               <button
                 type="submit"
-                className="w-full rounded-full bg-[#10B981] px-6 py-3.5 text-sm font-bold text-[#0F172A] transition-colors hover:bg-[#059669] hover:text-white cursor-pointer"
+                disabled={submittingOrder}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#10B981] px-6 py-3.5 text-sm font-bold text-[#0F172A] transition-colors hover:bg-[#059669] hover:text-white disabled:opacity-65 cursor-pointer"
               >
-                إتمام التسجيل الفوري ({formatPrice(plan.priceUsd, currency)})
+                {submittingOrder && (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                )}
+                <span>
+                  {submittingOrder
+                    ? 'جاري تسجيل الطلب...'
+                    : `إتمام التسجيل الفوري (${formatDynamicPrice(finalPriceUsd, currency, rates)})`}
+                </span>
               </button>
 
               <p className="flex items-center justify-center gap-1.5 text-[11px] text-[#475569]">
@@ -336,20 +769,26 @@ export function ConsultModal({ initialService, onClose }: ConsultModalProps) {
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitted, setSubmitted] = useState(false);
+  const [confirmedBrief, setConfirmedBrief] =
+    useState<ConsultBriefRecord | null>(null);
+  const [submittingConsult, setSubmittingConsult] = useState(false);
+  const [consultSyncStatus, setConsultSyncStatus] = useState<'synced' | 'local' | null>(null);
 
   useEffect(() => {
     if (initialService) {
       setService(initialService);
       setErrors({});
-      setSubmitted(false);
+      setConfirmedBrief(null);
+      setConsultSyncStatus(null);
+      setSubmittingConsult(false);
     }
   }, [initialService]);
 
   if (!initialService) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingConsult) return;
     const res = validateConsultForm({
       fullName,
       company,
@@ -363,12 +802,57 @@ export function ConsultModal({ initialService, onClose }: ConsultModalProps) {
       return;
     }
     setErrors({});
-    setSubmitted(true);
-    trackEvent('LeadConsult', { service, city });
+    setSubmittingConsult(true);
+    const issuedAt = new Date().toISOString().slice(0, 10);
+    const brief: ConsultBriefRecord = {
+      refId: `QSH-CNS-${Math.floor(1000 + Math.random() * 9000)}`,
+      issuedAt,
+      fullName: fullName.trim(),
+      company: company.trim(),
+      city,
+      service,
+      phone: phone.trim(),
+      notes: notes.trim(),
+    };
+
+    const syncResult = await createConsultLeadInFirestore({
+      refId: brief.refId,
+      fullName: brief.fullName,
+      company: brief.company,
+      city: brief.city,
+      serviceType: brief.service,
+      phone: brief.phone,
+      notes: brief.notes,
+      issuedAt,
+      utm: getStoredUtmParams(),
+    });
+
+    setConsultSyncStatus(syncResult.saved ? 'synced' : 'local');
+    setConfirmedBrief(brief);
+    setSubmittingConsult(false);
+    trackEvent('LeadConsult', {
+      service,
+      city,
+      ref_id: brief.refId,
+      crm_synced: syncResult.saved,
+    });
+  };
+
+  const handleDownloadBrief = () => {
+    if (!confirmedBrief) return;
+    triggerBrowserDownload(
+      `Qeshawy-Consult-${confirmedBrief.refId}.html`,
+      buildConsultBriefHtml(confirmedBrief),
+      'text/html;charset=utf-8'
+    );
+    trackEvent('DownloadInvoice', {
+      type: 'consult_brief',
+      ref_id: confirmedBrief.refId,
+    });
   };
 
   const directWaHref = buildWhatsAppUrl(
-    `مرحباً م. أحمد القيشاوي، الاسم: ${fullName || 'عميل جديد'} | المدينة: ${city} | الخدمة: ${service}${company ? ` | الشركة: ${company}` : ''}${notes ? ` | تفاصيل: ${notes}` : ''}`,
+    `مرحباً م. أحمد القيشاوي${confirmedBrief ? ` | مرجع الطلب: ${confirmedBrief.refId}` : ''} | الاسم: ${fullName || 'عميل جديد'} | المدينة: ${city} | الخدمة: ${service}${company ? ` | الشركة: ${company}` : ''}${notes ? ` | تفاصيل: ${notes}` : ''}`,
     getStoredUtmParams()
   );
 
@@ -389,7 +873,7 @@ export function ConsultModal({ initialService, onClose }: ConsultModalProps) {
           <X className="h-4 w-4" />
         </button>
 
-        {submitted ? (
+        {confirmedBrief ? (
           <div className="py-4 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-[#059669]">
               <CheckCircle2 className="h-8 w-8" />
@@ -398,19 +882,46 @@ export function ConsultModal({ initialService, onClose }: ConsultModalProps) {
               id="consult-modal-title"
               className="mt-4 text-xl font-bold text-[#0F172A]"
             >
-              تم استلام طلب الاستشارة بنجاح
+              تم تجهيز طلب الاستشارة بنجاح
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-[#475569]">
-              سيتواصل معك مكتب م. أحمد القيشاوي خلال 24 ساعة عمل لتنسيق مكالمة
-              التشخيص لخدمة <strong className="text-[#0F172A]">{service}</strong> ({city}).
+              المرجع{' '}
+              <span dir="ltr" className="font-mono-num font-bold text-[#0F172A]">
+                {confirmedBrief.refId}
+              </span>{' '}
+              جاهز للتأكيد الفوري مع مكتب م. أحمد القيشاوي لخدمة{' '}
+              <strong className="text-[#0F172A]">{confirmedBrief.service}</strong> (
+              {confirmedBrief.city}).
             </p>
+            {consultSyncStatus === 'synced' && (
+              <p
+                role="status"
+                data-testid="consult-crm-sync-badge"
+                className="mt-3 text-xs font-semibold text-[#059669]"
+              >
+                تم حفظ طلب الاستشارة مباشرة في لوحة متابعة الفريق التنفيذي.
+              </p>
+            )}
+            {consultSyncStatus === 'local' && (
+              <p
+                role="status"
+                data-testid="consult-crm-sync-badge"
+                className="mt-3 text-xs font-medium text-amber-700"
+              >
+                يرجى إرسال الملخص عبر واتساب لضمان وصول الطلب فوراً.
+              </p>
+            )}
             <div className="mt-6 flex flex-col gap-2.5">
               <a
                 href={directWaHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>
-                  trackEvent('ContactWhatsApp', { source: 'consult_modal_confirmed', service })
+                  trackEvent('ContactWhatsApp', {
+                    source: 'consult_modal_confirmed',
+                    service: confirmedBrief.service,
+                    ref_id: confirmedBrief.refId,
+                  })
                 }
                 className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#10B981] px-5 py-3 text-sm font-bold text-[#0F172A] hover:bg-[#059669] hover:text-white"
               >
@@ -419,8 +930,16 @@ export function ConsultModal({ initialService, onClose }: ConsultModalProps) {
               </a>
               <button
                 type="button"
+                onClick={handleDownloadBrief}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0F172A] px-5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                <FileText className="h-4 w-4" aria-hidden="true" />
+                <span>تحميل ملخص الطلب (HTML / PDF)</span>
+              </button>
+              <button
+                type="button"
                 onClick={onClose}
-                className="w-full rounded-full border border-slate-300 px-5 py-2.5 text-sm font-semibold text-[#0F172A] hover:bg-slate-50 cursor-pointer"
+                className="w-full rounded-full border border-slate-300 px-5 py-2.5 text-xs font-semibold text-[#475569] hover:bg-slate-50 cursor-pointer"
               >
                 إغلاق
               </button>
@@ -566,9 +1085,13 @@ export function ConsultModal({ initialService, onClose }: ConsultModalProps) {
 
               <button
                 type="submit"
-                className="w-full rounded-full bg-[#0F172A] px-6 py-3 text-sm font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                disabled={submittingConsult}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#0F172A] px-6 py-3 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-65 cursor-pointer"
               >
-                إرسال طلب الاستشارة
+                {submittingConsult && (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                )}
+                <span>{submittingConsult ? 'جاري إرسال الطلب...' : 'إرسال طلب الاستشارة'}</span>
               </button>
             </form>
           </div>
@@ -588,7 +1111,15 @@ interface VslModalProps {
 }
 
 export function VslModal({ open, onClose, onStartCourse }: VslModalProps) {
+  const { content } = useSiteContent();
   if (!open) return null;
+
+  const { vslTitle, vslDuration, vslYoutubeUrl, vslSummary } = content.videos;
+  const safeYoutubeUrl = sanitizeUrl(vslYoutubeUrl, 'https://youtube.com/@qeshawy');
+  const safeHeroStudio = sanitizeUrl(
+    content.media.heroStudio,
+    '/src/assets/hero-studio.png'
+  );
 
   return (
     <div
@@ -604,9 +1135,9 @@ export function VslModal({ open, onClose, onStartCourse }: VslModalProps) {
               محاضرة تأسيسية · Special Course Academy
             </p>
             <h3 id="vsl-modal-title" className="text-base font-bold text-white">
-              لماذا التدريب التطبيقي مهم لبناء مسار حقيقي في التسويق؟ (
+              {vslTitle} (
               <span dir="ltr" className="font-mono-num">
-                18:45
+                {vslDuration}
               </span>{' '}
               د)
             </h3>
@@ -623,13 +1154,13 @@ export function VslModal({ open, onClose, onStartCourse }: VslModalProps) {
 
         <div className="relative aspect-video w-full bg-slate-900">
           <SafeImage
-            src={MEDIA_ASSETS.heroStudio}
+            src={safeHeroStudio}
             alt="محاضرة م. أحمد عمر القيشاوي — لماذا التدريب مهم"
             className="h-full w-full object-cover object-top opacity-70"
           />
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/55 p-6 text-center">
             <a
-              href="https://youtube.com/@qeshawy"
+              href={safeYoutubeUrl}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => trackEvent('PlayVideo', { video: 'vsl_modal_youtube_open' })}
@@ -640,8 +1171,7 @@ export function VslModal({ open, onClose, onStartCourse }: VslModalProps) {
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
             </a>
             <p className="mt-4 max-w-md text-xs leading-relaxed text-slate-200">
-              تغطي المحاضرة: لماذا تفشل الدورات النظرية، كيف تبني نظام أرقام (ROAS /
-              CAC)، وكيف تحوّل المهام المقيّمة إلى بورتفوليو عملي.
+              {vslSummary}
             </p>
           </div>
         </div>

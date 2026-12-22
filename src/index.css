@@ -1,27 +1,55 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --bg-canvas: #F8FAFC;
   --bg-surface: #FFFFFF;
+  --bg-elevated: #F1F5F9;
   --bg-dark: #0F172A;
+  --text-primary: #0F172A;
   --text-secondary: #475569;
-  --accent-primary: #10B981;
-  --accent-primary-dark: #059669;
-  --accent-secondary: #0EA5E9;
+  --accent-primary: #029CE2;
+  --accent-primary-dark: #0284C7;
+  --accent-secondary: #38BDF8;
+  --accent-on-primary: #FFFFFF;
+  --accent-primary-effective: var(--accent-primary, #029CE2);
+  --accent-primary-dark-effective: var(--accent-primary-dark, #0284C7);
+  --accent-secondary-effective: var(--accent-secondary, #38BDF8);
+  --accent-on-primary-effective: var(--accent-on-primary, #FFFFFF);
+  --site-canvas-light: #F8FAFC;
+  --site-canvas-dark: #0F172A;
   --border-subtle: #E2E8F0;
+}
+
+html.dark {
+  --bg-canvas: #0F172A;
+  --bg-surface: #1E293B;
+  --bg-elevated: #1E293B;
+  --bg-dark: #0F172A;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --border-subtle: #334155;
+}
+
+html.dark[data-site-palette="mono"] {
+  --accent-primary-effective: #F8FAFC;
+  --accent-primary-dark-effective: #E2E8F0;
+  --accent-secondary-effective: #CBD5E1;
+  --accent-on-primary-effective: #0F172A;
 }
 
 @layer base {
   html {
     font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
     background-color: var(--bg-canvas);
-    color: var(--bg-dark);
+    color: var(--text-primary);
     overflow-x: clip;
+    scroll-padding-top: 5.5rem;
   }
 
   body {
     background-color: var(--bg-canvas);
-    color: var(--bg-dark);
+    color: var(--text-primary);
     overflow-x: clip;
   }
 
@@ -30,8 +58,26 @@
   }
 
   section[id] {
-    scroll-margin-top: 5.25rem;
+    scroll-margin-top: 5.5rem;
   }
+}
+
+/* Adaptive floating WhatsApp chip: sits flush left when Back-to-Top is hidden, glides beside it when visible */
+.qeshawy-wa-fab {
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.qeshawy-site[data-btt-visible="true"] .qeshawy-wa-fab {
+  transform: translate3d(62px, 0, 0);
+}
+
+.qeshawy-wa-fab:hover {
+  transform: translate3d(0, -2px, 0) scale(1.03);
+}
+
+.qeshawy-site[data-btt-visible="true"] .qeshawy-wa-fab:hover {
+  transform: translate3d(62px, -2px, 0) scale(1.03);
 }
 
 .font-mono-num {
@@ -73,13 +119,12 @@
   animation: spin-slow 18s linear infinite;
 }
 
-/* Dark process grid texture */
+/* Dark process ambient surface (grid lines removed) */
 .dark-grid-surface {
   background-color: var(--bg-dark);
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 36px 36px;
+    radial-gradient(ellipse 60% 50% at 85% 15%, rgba(16, 185, 129, 0.12), transparent 70%),
+    radial-gradient(ellipse 55% 50% at 15% 85%, rgba(14, 165, 233, 0.12), transparent 70%);
 }
 
 /* Sliced editorial banner clip mask */
@@ -87,10 +132,783 @@
   clip-path: polygon(0 0, 100% 0, 100% 90%, 0 100%);
 }
 
+/* Qeshawy Scroll Hero masked line reveal container */
+.ql-z {
+  overflow: clip;
+  padding-top: 0.08em;
+  padding-bottom: 0.14em;
+}
+
+/* Preserve exact emerald (#10B981) & sky (#0EA5E9) accents inside QeshawyScrollHero & Diploma section */
+.qeshawy-site .ql-hero-scope .group:hover .group-hover\:text-\[\#10B981\] {
+  color: #10B981;
+}
+
+/* ============================================================================
+   BACKGROUND-COPYING GLASSMORPHISM + SHADOW DEPTH + FLOW MOTION (WEBSITE)
+   Panels refract and mirror the live AnimatedGradient & ambient color fields
+   with optical specular bevels, multi-layered shadow depth, and GPU flow sheen.
+   ============================================================================ */
+@keyframes qeshawy-glass-flow {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.7;
+  }
+  55% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(235%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes qeshawy-glass-float {
+  0%, 100% {
+    transform: translate3d(0, 0px, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+/* Explicit liquid glassmorphic panel primitive (Hero KPI cards, Segment Router, Problem Cards, Modals) */
+.qeshawy-glass-panel,
+.qeshawy-shine-panel {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(248, 250, 252, 0.24) 52%,
+    rgba(255, 255, 255, 0.36) 100%
+  );
+  backdrop-filter: blur(24px) saturate(210%) contrast(104%);
+  -webkit-backdrop-filter: blur(24px) saturate(210%) contrast(104%);
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.94),
+    inset 0 -1px 1px rgba(2, 156, 226, 0.14),
+    inset 1px 0 0 rgba(255, 255, 255, 0.42),
+    0 22px 50px -24px rgba(15, 23, 42, 0.22),
+    0 8px 22px -12px rgba(2, 156, 226, 0.16);
+  transition:
+    transform 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.28s ease,
+    background-color 0.28s ease;
+}
+
+.qeshawy-glass-panel::before {
+  content: "";
+  position: absolute;
+  inset: -2px auto -2px 0;
+  width: 44%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.32) 50%,
+    transparent 100%
+  );
+  animation: qeshawy-glass-flow 12s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation-delay: var(--glass-delay, 0s);
+}
+
+/* Interactive diagonal hover light-sweep (shining effect) */
+.qeshawy-glass-panel::after,
+.qeshawy-shine-panel::after {
+  content: "";
+  position: absolute;
+  inset: -12% auto -12% 0;
+  width: 52%;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 24%,
+    rgba(255, 255, 255, 0.72) 48%,
+    rgba(2, 156, 226, 0.22) 58%,
+    transparent 100%
+  );
+  transform: translate3d(-165%, 0, 0) skewX(-22deg);
+  opacity: 0;
+  transition:
+    transform 0.82s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease;
+}
+
+@media (hover: hover) {
+  .qeshawy-glass-panel:hover::after,
+  .qeshawy-shine-panel:hover::after {
+    transform: translate3d(265%, 0, 0) skewX(-22deg);
+    opacity: 1;
+  }
+
+  .qeshawy-glass-panel:hover,
+  .qeshawy-shine-panel:hover {
+    border-color: rgba(2, 156, 226, 0.42);
+    box-shadow:
+      inset 0 1px 1.5px rgba(255, 255, 255, 0.98),
+      inset 0 -1px 1px rgba(2, 156, 226, 0.24),
+      0 26px 58px -22px rgba(15, 23, 42, 0.26),
+      0 10px 28px -12px rgba(2, 156, 226, 0.24);
+  }
+}
+
+.qeshawy-glass-panel > *,
+.qeshawy-shine-panel > * {
+  position: relative;
+  z-index: 2;
+}
+
+.qeshawy-glass-float {
+  animation: qeshawy-glass-float 7.5s ease-in-out infinite;
+  animation-delay: var(--glass-delay, 0s);
+}
+
+.qeshawy-glass-float:hover {
+  animation-play-state: paused;
+}
+
+html.dark .qeshawy-glass-panel,
+html.dark .qeshawy-shine-panel {
+  background: linear-gradient(
+    135deg,
+    rgba(17, 28, 49, 0.46) 0%,
+    rgba(11, 19, 36, 0.3) 52%,
+    rgba(2, 156, 226, 0.08) 100%
+  );
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.18),
+    inset 0 -1px 1px rgba(2, 156, 226, 0.2),
+    0 26px 56px -20px rgba(0, 0, 0, 0.72),
+    0 8px 24px -10px rgba(2, 156, 226, 0.24);
+}
+
+html.dark .qeshawy-glass-panel::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.14) 50%,
+    transparent 100%
+  );
+}
+
+html.dark .qeshawy-glass-panel::after,
+html.dark .qeshawy-shine-panel::after {
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.1) 24%,
+    rgba(248, 250, 252, 0.28) 48%,
+    rgba(16, 185, 129, 0.2) 60%,
+    transparent 100%
+  );
+}
+
+@media (hover: hover) {
+  html.dark .qeshawy-glass-panel:hover,
+  html.dark .qeshawy-shine-panel:hover {
+    border-color: rgba(56, 189, 248, 0.42);
+    box-shadow:
+      inset 0 1px 1.5px rgba(255, 255, 255, 0.24),
+      inset 0 -1px 1px rgba(16, 185, 129, 0.26),
+      0 30px 64px -18px rgba(0, 0, 0, 0.84),
+      0 12px 30px -10px rgba(2, 156, 226, 0.32);
+  }
+}
+
+/* Post-hero translucent section veils so AnimatedGradient refracts vividly through EVERY panel */
+.qeshawy-post-hero-surface > section,
+.qeshawy-post-hero-surface > footer {
+  position: relative;
+  z-index: 1;
+}
+
+.qeshawy-post-hero-surface section.bg-\[\#F8FAFC\],
+.qeshawy-post-hero-surface section.bg-white {
+  background-color: rgba(248, 250, 252, 0.22) !important;
+}
+
+html.dark .qeshawy-post-hero-surface section.bg-\[\#F8FAFC\],
+html.dark .qeshawy-post-hero-surface section.bg-white {
+  background-color: rgba(9, 15, 29, 0.32) !important;
+}
+
+/* Automatic background-integrated liquid glassmorphism + hover light-sweep on ALL post-hero website panels & cards */
+.qeshawy-post-hero-surface :is(div, article, aside, form).bg-white:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]),
+.qeshawy-post-hero-surface :is(div, article, aside, form).bg-\[\#F8FAFC\]:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]),
+.qeshawy-post-hero-surface :is(div, article, aside, form).bg-white\/90:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]),
+.qeshawy-post-hero-surface :is(div, article, aside, form).bg-white\/80:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]) {
+  position: relative;
+  background: linear-gradient(
+    138deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(248, 250, 252, 0.24) 55%,
+    rgba(255, 255, 255, 0.36) 100%
+  ) !important;
+  backdrop-filter: blur(22px) saturate(205%) contrast(103%);
+  -webkit-backdrop-filter: blur(22px) saturate(205%) contrast(103%);
+  border-color: rgba(255, 255, 255, 0.64) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1px rgba(2, 156, 226, 0.14),
+    0 22px 48px -22px rgba(15, 23, 42, 0.2),
+    0 6px 18px -10px rgba(2, 156, 226, 0.15);
+  transition:
+    transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.25s ease;
+}
+
+.qeshawy-post-hero-surface :is(div, article, aside).bg-\[\#0F172A\]:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]),
+.qeshawy-post-hero-surface :is(div, article, aside).bg-\[\#0F172A\]\/65:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]) {
+  position: relative;
+  background: linear-gradient(
+    138deg,
+    rgba(15, 23, 42, 0.64) 0%,
+    rgba(15, 23, 42, 0.46) 60%,
+    rgba(2, 156, 226, 0.12) 100%
+  ) !important;
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.18),
+    inset 0 -1px 1px rgba(16, 185, 129, 0.18),
+    0 24px 56px -22px rgba(2, 6, 23, 0.58),
+    0 8px 24px -12px rgba(2, 156, 226, 0.24);
+}
+
+/* Clip & project the glossy hover light-sweep across post-hero glass panels (skipping overflow-visible containers) */
+.qeshawy-post-hero-surface :is(div, article, aside, form):not(.overflow-visible):is(.bg-white, .bg-\[\#F8FAFC\], .bg-white\/90, .bg-white\/80, .bg-\[\#0F172A\], .bg-\[\#0F172A\]\/65):is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]) {
+  overflow: hidden;
+}
+
+.qeshawy-post-hero-surface :is(div, article, aside, form):not(.overflow-visible):is(.bg-white, .bg-\[\#F8FAFC\], .bg-white\/90, .bg-white\/80, .bg-\[\#0F172A\], .bg-\[\#0F172A\]\/65):is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\])::after {
+  content: "";
+  position: absolute;
+  inset: -14% auto -14% 0;
+  width: 50%;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.14) 24%,
+    rgba(255, 255, 255, 0.7) 48%,
+    rgba(2, 156, 226, 0.2) 58%,
+    transparent 100%
+  );
+  transform: translate3d(-165%, 0, 0) skewX(-22deg);
+  opacity: 0;
+  transition:
+    transform 0.8s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.25s ease;
+}
+
+.qeshawy-post-hero-surface :is(div, article, aside):not(.overflow-visible):is(.bg-\[\#0F172A\], .bg-\[\#0F172A\]\/65):is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\])::after,
+html.dark .qeshawy-post-hero-surface :is(div, article, aside, form):not(.overflow-visible):is(.bg-white, .bg-\[\#F8FAFC\], .bg-white\/90, .bg-white\/80):is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\])::after {
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.1) 24%,
+    rgba(248, 250, 252, 0.26) 48%,
+    rgba(16, 185, 129, 0.2) 60%,
+    transparent 100%
+  );
+}
+
+html.dark .qeshawy-post-hero-surface :is(div, article, aside, form).bg-white:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]),
+html.dark .qeshawy-post-hero-surface :is(div, article, aside, form).bg-\[\#F8FAFC\]:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]),
+html.dark .qeshawy-post-hero-surface :is(div, article, aside, form).bg-white\/90:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]),
+html.dark .qeshawy-post-hero-surface :is(div, article, aside, form).bg-white\/80:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]) {
+  background: linear-gradient(
+    138deg,
+    rgba(15, 23, 42, 0.44) 0%,
+    rgba(11, 19, 36, 0.3) 56%,
+    rgba(2, 156, 226, 0.08) 100%
+  ) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 -1px 1px rgba(2, 156, 226, 0.18),
+    0 24px 54px -20px rgba(0, 0, 0, 0.74),
+    0 8px 22px -10px rgba(2, 156, 226, 0.22);
+}
+
+@media (hover: hover) {
+  .qeshawy-post-hero-surface :is(div, article, aside, form):not(.overflow-visible):is(.bg-white, .bg-\[\#F8FAFC\], .bg-white\/90, .bg-white\/80, .bg-\[\#0F172A\], .bg-\[\#0F172A\]\/65):is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]):hover::after {
+    transform: translate3d(265%, 0, 0) skewX(-22deg);
+    opacity: 1;
+  }
+
+  .qeshawy-post-hero-surface article:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]):hover {
+    transform: translate3d(0, -4px, 0);
+    border-color: rgba(2, 156, 226, 0.42) !important;
+    box-shadow:
+      inset 0 1px 1.5px rgba(255, 255, 255, 0.96),
+      inset 0 -1px 1px rgba(2, 156, 226, 0.24),
+      0 26px 56px -20px rgba(15, 23, 42, 0.24),
+      0 10px 26px -12px rgba(2, 156, 226, 0.24);
+  }
+  html.dark .qeshawy-post-hero-surface article:is(.rounded-2xl, .rounded-3xl, .rounded-\[24px\], .rounded-\[28px\]):hover {
+    border-color: rgba(56, 189, 248, 0.42) !important;
+    box-shadow:
+      inset 0 1px 1.5px rgba(255, 255, 255, 0.24),
+      inset 0 -1px 1px rgba(16, 185, 129, 0.24),
+      0 28px 60px -18px rgba(0, 0, 0, 0.84),
+      0 10px 28px -12px rgba(56, 189, 248, 0.3);
+  }
+}
+
+/* ============================================================================
+   DYNAMIC ADMIN-CONTROLLED WEBSITE COLOR PALETTE (#0F172A <-> #F8FAFC Default)
+   Driven by CSS custom properties applied from Admin Settings -> sitePalette.
+   ============================================================================ */
+.qeshawy-site {
+  background-color: var(--site-canvas-light, #F8FAFC);
+}
+
+.qeshawy-site .bg-\[\#F8FAFC\] {
+  background-color: var(--site-canvas-light, #F8FAFC);
+}
+
+.qeshawy-site .bg-\[\#10B981\],
+.qeshawy-site .bg-\[\#059669\],
+.qeshawy-site .bg-\[\#25D366\],
+.qeshawy-site .bg-emerald-500,
+.qeshawy-site .bg-emerald-500\/95,
+.qeshawy-site .bg-emerald-600 {
+  background-color: var(--accent-primary-effective, #029CE2);
+  color: var(--accent-on-primary-effective, #FFFFFF);
+}
+
+.qeshawy-site .bg-\[\#10B981\]\/95,
+.qeshawy-site .bg-emerald-400 {
+  background-color: var(--accent-primary-effective, #029CE2);
+  color: var(--accent-on-primary-effective, #FFFFFF);
+}
+
+.qeshawy-site .hover\:bg-\[\#059669\]:hover,
+.qeshawy-site .hover\:bg-\[\#10B981\]:hover,
+.qeshawy-site .hover\:bg-emerald-600:hover,
+.qeshawy-site .hover\:bg-emerald-500:hover,
+.qeshawy-site .hover\:bg-emerald-400:hover {
+  background-color: var(--accent-primary-dark-effective, #0284C7);
+  color: var(--accent-on-primary-effective, #FFFFFF);
+}
+
+.qeshawy-site .text-\[\#059669\],
+.qeshawy-site .text-\[\#10B981\],
+.qeshawy-site .text-emerald-600,
+.qeshawy-site .text-emerald-700,
+.qeshawy-site .text-emerald-800 {
+  color: var(--accent-primary-effective, #029CE2);
+}
+
+.qeshawy-site .text-\[\#0284C7\],
+.qeshawy-site .text-\[\#0EA5E9\],
+.qeshawy-site .text-sky-600,
+.qeshawy-site .text-sky-700 {
+  color: var(--accent-secondary-effective, #38BDF8);
+}
+
+.qeshawy-site .hover\:text-\[\#059669\]:hover,
+.qeshawy-site .hover\:text-\[\#10B981\]:hover {
+  color: var(--accent-primary-dark-effective, #0284C7);
+}
+
+.qeshawy-site .bg-emerald-50,
+.qeshawy-site .bg-emerald-50\/90,
+.qeshawy-site .bg-emerald-50\/80,
+.qeshawy-site .bg-emerald-50\/70,
+.qeshawy-site .bg-emerald-50\/60,
+.qeshawy-site .bg-emerald-100 {
+  background-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 10%, #F8FAFC);
+}
+
+.qeshawy-site .bg-sky-50,
+.qeshawy-site .bg-sky-50\/80,
+.qeshawy-site .bg-sky-100 {
+  background-color: color-mix(in srgb, var(--accent-secondary-effective, #38BDF8) 12%, #F8FAFC);
+}
+
+.qeshawy-site .hover\:bg-emerald-100:hover {
+  background-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 16%, #F8FAFC);
+}
+
+.qeshawy-site .border-emerald-200,
+.qeshawy-site .border-emerald-200\/80,
+.qeshawy-site .border-emerald-300,
+.qeshawy-site .border-emerald-300\/70,
+.qeshawy-site .border-\[\#10B981\] {
+  border-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 38%, #E2E8F0);
+}
+
+.qeshawy-site .border-sky-200,
+.qeshawy-site .border-sky-300 {
+  border-color: color-mix(in srgb, var(--accent-secondary-effective, #38BDF8) 42%, #E2E8F0);
+}
+
+.qeshawy-site .ring-\[\#10B981\]\/25 {
+  --tw-ring-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 30%, transparent);
+}
+
+.qeshawy-site .text-emerald-300,
+.qeshawy-site .text-emerald-400,
+.qeshawy-site .text-\[\#34D399\] {
+  color: var(--accent-primary-effective, #029CE2);
+}
+
+.qeshawy-site .text-sky-300,
+.qeshawy-site .text-sky-400 {
+  color: var(--accent-secondary-effective, #38BDF8);
+}
+
+/* Crisp #029CE2 highlight CTAs & text nested inside dark surfaces (#0F172A / slate-900 / dark-grid-surface) */
+.qeshawy-site .bg-\[\#0F172A\] .bg-\[\#10B981\],
+.qeshawy-site .bg-\[\#0F172A\] .bg-emerald-500,
+.qeshawy-site .dark-grid-surface .bg-\[\#10B981\],
+.qeshawy-site .bg-slate-900 .bg-\[\#10B981\]\/95,
+.qeshawy-site .bg-slate-950 .bg-\[\#10B981\] {
+  background-color: var(--accent-primary-effective, #029CE2);
+  color: var(--accent-on-primary-effective, #FFFFFF);
+}
+
+.qeshawy-site .bg-\[\#0F172A\] .bg-\[\#10B981\]:hover,
+.qeshawy-site .dark-grid-surface .bg-\[\#10B981\]:hover {
+  background-color: var(--accent-primary-dark-effective, #0284C7);
+  color: var(--accent-on-primary-effective, #FFFFFF);
+}
+
+.qeshawy-site .bg-\[\#0F172A\] .text-\[\#10B981\],
+.qeshawy-site .bg-\[\#0F172A\] .text-\[\#34D399\],
+.qeshawy-site .bg-\[\#0F172A\] .text-\[\#059669\],
+.qeshawy-site .dark-grid-surface .text-\[\#10B981\],
+.qeshawy-site .dark-grid-surface .text-\[\#34D399\],
+.qeshawy-site .bg-slate-900 .text-\[\#34D399\],
+.qeshawy-site .bg-slate-950 .text-\[\#34D399\] {
+  color: var(--accent-primary-effective, #029CE2);
+}
+
+.qeshawy-site .bg-\[\#0F172A\] .border-emerald-400\/35,
+.qeshawy-site .bg-slate-900 .border-emerald-400\/35 {
+  border-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 48%, transparent);
+}
+
+.qeshawy-site input[type="range"],
+.qeshawy-site input[type="checkbox"],
+.qeshawy-site input[type="radio"] {
+  accent-color: var(--accent-primary-effective, #029CE2);
+}
+
+/* ============================================================================
+   QESHAWY MODERN GROWTH LAB — UNIFIED DARK MODE SURFACE SYSTEM (#0F172A -> #F8FAFC)
+   Scoped to `.qeshawy-site` so every landing section, interactive lab, card,
+   form input, badge, and modal shifts seamlessly with WCAG AA+ contrast.
+   ============================================================================ */
+html.dark .qeshawy-site {
+  background-color: var(--site-canvas-dark, #0F172A);
+  color: #F8FAFC;
+}
+
+/* Primary light canvases -> #0F172A slate canvas */
+html.dark .qeshawy-site .bg-\[\#F8FAFC\] {
+  background-color: var(--site-canvas-dark, #0F172A);
+}
+
+html.dark .qeshawy-site .text-\[\#059669\],
+html.dark .qeshawy-site .text-\[\#10B981\],
+html.dark .qeshawy-site .text-emerald-600,
+html.dark .qeshawy-site .text-emerald-700,
+html.dark .qeshawy-site .text-emerald-800 {
+  color: var(--accent-primary-effective, #029CE2);
+}
+
+html.dark .qeshawy-site .text-\[\#0284C7\],
+html.dark .qeshawy-site .text-\[\#0EA5E9\] {
+  color: var(--accent-secondary-effective, #38BDF8);
+}
+
+html.dark .qeshawy-site .bg-emerald-50,
+html.dark .qeshawy-site .bg-emerald-50\/90,
+html.dark .qeshawy-site .bg-emerald-50\/80,
+html.dark .qeshawy-site .bg-emerald-50\/70,
+html.dark .qeshawy-site .bg-emerald-50\/60,
+html.dark .qeshawy-site .bg-emerald-50\/50,
+html.dark .qeshawy-site .bg-emerald-50\/40,
+html.dark .qeshawy-site .bg-emerald-50\/30,
+html.dark .qeshawy-site .bg-emerald-50\/20,
+html.dark .qeshawy-site .bg-emerald-100,
+html.dark .qeshawy-site .bg-sky-50,
+html.dark .qeshawy-site .bg-sky-50\/80,
+html.dark .qeshawy-site .bg-sky-50\/70,
+html.dark .qeshawy-site .bg-sky-100 {
+  background-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 14%, #111C31);
+}
+
+html.dark .qeshawy-site section.bg-white {
+  background-color: #131E33;
+}
+
+/* Cards, panels, inputs, and dialogs */
+html.dark .qeshawy-site .bg-white:not(section) {
+  background-color: #111C31;
+}
+
+html.dark .qeshawy-site .bg-white\/95 {
+  background-color: rgba(17, 28, 49, 0.96);
+}
+
+html.dark .qeshawy-site .bg-white\/90 {
+  background-color: rgba(17, 28, 49, 0.92);
+}
+
+html.dark .qeshawy-site .bg-white\/85,
+html.dark .qeshawy-site .bg-white\/80 {
+  background-color: rgba(17, 28, 49, 0.85);
+}
+
+html.dark .qeshawy-site .bg-slate-50,
+html.dark .qeshawy-site .bg-slate-50\/80,
+html.dark .qeshawy-site .bg-slate-50\/70 {
+  background-color: #16233B;
+}
+
+html.dark .qeshawy-site .bg-slate-100 {
+  background-color: #1D2D49;
+}
+
+/* Nested subtle containers inside dark cards */
+html.dark .qeshawy-site .bg-white .bg-\[\#F8FAFC\],
+html.dark .qeshawy-site .bg-white\/95 .bg-\[\#F8FAFC\],
+html.dark .qeshawy-site .rounded-\[24px\].bg-white .bg-\[\#F8FAFC\] {
+  background-color: #0C1526;
+}
+
+/* Soft semantic tinted callouts in dark mode */
+html.dark .qeshawy-site .bg-amber-50,
+html.dark .qeshawy-site .bg-amber-50\/90,
+html.dark .qeshawy-site .bg-amber-50\/80,
+html.dark .qeshawy-site .bg-amber-50\/70,
+html.dark .qeshawy-site .bg-amber-50\/60,
+html.dark .qeshawy-site .bg-amber-100 {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+html.dark .qeshawy-site .bg-rose-50,
+html.dark .qeshawy-site .bg-rose-50\/80,
+html.dark .qeshawy-site .bg-rose-50\/70,
+html.dark .qeshawy-site .bg-rose-100 {
+  background-color: rgba(244, 63, 94, 0.15);
+}
+
+html.dark .qeshawy-site .bg-slate-200 {
+  background-color: #1E293B;
+}
+
+/* Borders & Dividers */
+html.dark .qeshawy-site .border-slate-200,
+html.dark .qeshawy-site .border-slate-200\/90,
+html.dark .qeshawy-site .border-slate-200\/80 {
+  border-color: rgba(51, 65, 85, 0.85);
+}
+
+html.dark .qeshawy-site .border-slate-100 {
+  border-color: rgba(30, 41, 59, 0.9);
+}
+
+html.dark .qeshawy-site .border-slate-300,
+html.dark .qeshawy-site .border-slate-300\/80 {
+  border-color: rgba(71, 85, 105, 0.85);
+}
+
+html.dark .qeshawy-site .border-emerald-200,
+html.dark .qeshawy-site .border-emerald-200\/80,
+html.dark .qeshawy-site .border-emerald-300\/70,
+html.dark .qeshawy-site .border-sky-200,
+html.dark .qeshawy-site .border-sky-300 {
+  border-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 38%, rgba(51, 65, 85, 0.8));
+}
+
+html.dark .qeshawy-site .border-amber-200 {
+  border-color: rgba(245, 158, 11, 0.38);
+}
+
+html.dark .qeshawy-site .divide-slate-100 > :not(:last-child),
+html.dark .qeshawy-site .divide-slate-200 > :not(:last-child) {
+  border-color: rgba(30, 41, 59, 0.9);
+}
+
+/* Primary & Secondary Typography (preserve dark text on light primary CTA fills!) */
+html.dark .qeshawy-site .text-\[\#0F172A\]:not(.bg-\[\#10B981\]):not(.bg-\[\#34D399\]):not(.bg-emerald-400):not(.bg-emerald-300):not(.bg-emerald-500) {
+  color: #F8FAFC;
+}
+
+html.dark .qeshawy-site .text-\[\#334155\] {
+  color: #CBD5E1;
+}
+
+html.dark .qeshawy-site .text-\[\#475569\] {
+  color: #94A3B8;
+}
+
+html.dark .qeshawy-site .text-slate-600 {
+  color: #CBD5E1;
+}
+
+html.dark .qeshawy-site .text-slate-500 {
+  color: #94A3B8;
+}
+
+html.dark .qeshawy-site .text-amber-800,
+html.dark .qeshawy-site .text-amber-700 {
+  color: #FBBF24;
+}
+
+html.dark .qeshawy-site .text-rose-700,
+html.dark .qeshawy-site .text-rose-800 {
+  color: #FB7185;
+}
+
+/* Active dark buttons/tabs (`bg-[#0F172A] text-white`) get crisp slate-800 + subtle ring in dark mode so they stand out cleanly */
+html.dark .qeshawy-site button.bg-\[\#0F172A\],
+html.dark .qeshawy-site a.bg-\[\#0F172A\] {
+  background-color: #1E293B;
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #F8FAFC;
+}
+
+html.dark .qeshawy-site button.bg-\[\#0F172A\]:hover,
+html.dark .qeshawy-site a.bg-\[\#0F172A\]:hover {
+  background-color: var(--accent-primary-effective, #029CE2);
+  border-color: var(--accent-primary-effective, #029CE2);
+  color: var(--accent-on-primary-effective, #FFFFFF);
+}
+
+/* Dark feature cards (`bg-[#0F172A]`) get clear border contrast against obsidian canvas */
+html.dark .qeshawy-site div.bg-\[\#0F172A\],
+html.dark .qeshawy-site article.bg-\[\#0F172A\] {
+  background-color: #0D1729;
+  border-color: rgba(51, 65, 85, 0.9);
+}
+
+/* Hover refinements in dark mode */
+html.dark .qeshawy-site .hover\:bg-slate-50:hover,
+html.dark .qeshawy-site .hover\:bg-slate-100:hover {
+  background-color: #1E2D47;
+}
+
+html.dark .qeshawy-site .hover\:bg-white:hover {
+  background-color: #182742;
+}
+
+html.dark .qeshawy-site .hover\:text-\[\#0F172A\]:hover {
+  color: #FFFFFF;
+}
+
+/* Form controls in dark mode */
+html.dark .qeshawy-site input:not([type="range"]),
+html.dark .qeshawy-site select,
+html.dark .qeshawy-site textarea {
+  background-color: #0B1324;
+  color: #F8FAFC;
+  border-color: #334155;
+}
+
+html.dark .qeshawy-site input:not([type="range"])::placeholder,
+html.dark .qeshawy-site textarea::placeholder {
+  color: #64748B;
+}
+
+html.dark .qeshawy-site input:not([type="range"]):focus,
+html.dark .qeshawy-site select:focus,
+html.dark .qeshawy-site textarea:focus {
+  background-color: #0F172A;
+  border-color: #94A3B8;
+}
+
+/* Recharts dark-mode SVG tooltips & axis text fallbacks */
+html.dark .qeshawy-site .recharts-cartesian-grid line {
+  stroke: #1E293B;
+}
+
+html.dark .qeshawy-site .recharts-cartesian-axis-tick-value {
+  fill: #94A3B8;
+}
+
+html.dark .qeshawy-site .recharts-default-tooltip {
+  background-color: #0F172A !important;
+  border-color: #334155 !important;
+  color: #F8FAFC !important;
+}
+
+html.dark .qeshawy-site .recharts-tooltip-item,
+html.dark .qeshawy-site .recharts-tooltip-label {
+  color: #F8FAFC !important;
+}
+
+/* Smooth hover zoom & layered shadow depth for hero service/KPI cards */
+.hero-card-lift {
+  position: relative;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    transform 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.24s ease;
+  will-change: transform;
+}
+
+@media (hover: hover) {
+  .hero-card-lift:hover {
+    transform: translate3d(0, -5px, 0) scale(1.024);
+    border-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 55%, transparent);
+    box-shadow:
+      0 20px 38px -18px rgba(15, 23, 42, 0.24),
+      0 8px 18px -10px color-mix(in srgb, var(--accent-primary-effective, #029CE2) 22%, transparent);
+    z-index: 5;
+  }
+
+  html.dark .qeshawy-site .hero-card-lift:hover {
+    border-color: color-mix(in srgb, var(--accent-primary-effective, #029CE2) 65%, transparent);
+    box-shadow:
+      0 24px 46px -18px rgba(0, 0, 0, 0.78),
+      0 10px 24px -12px color-mix(in srgb, var(--accent-primary-effective, #029CE2) 28%, transparent);
+  }
+}
+
+.hero-card-lift:focus-within {
+  box-shadow:
+    0 18px 34px -18px rgba(15, 23, 42, 0.22),
+    0 0 0 2px color-mix(in srgb, var(--accent-primary-effective, #029CE2) 36%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-marquee-rtl,
-  .animate-spin-slow {
+  .animate-spin-slow,
+  .qeshawy-glass-panel::before,
+  .qeshawy-glass-float {
     animation: none;
+  }
+  .qeshawy-glass-panel::after,
+  .qeshawy-shine-panel::after,
+  .qeshawy-post-hero-surface :is(div, article, aside, form)::after {
+    display: none;
+  }
+  .hero-card-lift,
+  .hero-card-lift:hover,
+  .qeshawy-glass-panel,
+  .qeshawy-glass-panel:hover {
+    transition: none;
+    transform: none;
   }
   html {
     scroll-behavior: auto;

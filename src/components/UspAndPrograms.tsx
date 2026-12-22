@@ -10,12 +10,13 @@ import {
   Download,
 } from 'lucide-react';
 import {
-  PROGRAMS,
   ProgramCategory,
   ProgramItem,
   filterPrograms,
 } from '../lib/data';
+import { useSiteContent } from '../context/SiteContentContext';
 import { BlurFadeIn } from './MotionPrimitives';
+import { RegionalTrustBadges } from './RegionalTrustBadges';
 import { trackEvent } from '../lib/tracking';
 
 interface UspAndProgramsProps {
@@ -23,6 +24,7 @@ interface UspAndProgramsProps {
   recommendedProgramId: string;
   onCategoryChange: (cat: ProgramCategory) => void;
   onProgramAction: (program: ProgramItem) => void;
+  onLaunchTool: (tab: 'calculator' | 'grader') => void;
 }
 
 const CATEGORY_TABS: Array<{ id: ProgramCategory; label: string }> = [
@@ -45,10 +47,13 @@ export function UspAndPrograms({
   recommendedProgramId,
   onCategoryChange,
   onProgramAction,
+  onLaunchTool,
 }: UspAndProgramsProps) {
+  const { content } = useSiteContent();
+  const programs = content.courses.programs;
   const [expandedModuleKey, setExpandedModuleKey] = useState<string>('growth-masterclass-M01');
 
-  const visiblePrograms = filterPrograms(PROGRAMS, activeCategory);
+  const visiblePrograms = filterPrograms(programs, activeCategory);
 
   const toggleModule = (key: string) => {
     setExpandedModuleKey((prev) => (prev === key ? '' : key));
@@ -193,6 +198,15 @@ export function UspAndPrograms({
                       </li>
                     ))}
                   </ul>
+
+                  <button
+                    type="button"
+                    onClick={() => onLaunchTool('calculator')}
+                    className="mt-3.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] px-3.5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-slate-800 cursor-pointer"
+                  >
+                    <span>جرّب حاسبة ROAS / CAC المباشرة</span>
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
             </BlurFadeIn>
@@ -256,10 +270,24 @@ export function UspAndPrograms({
                       <span>معتمد • شهادة Special Course موثقة</span>
                     </span>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onLaunchTool('grader')}
+                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#0F172A] hover:bg-[#0F172A] hover:text-white cursor-pointer"
+                  >
+                    <span>جرّب نموذج تقييم المهمة الآن</span>
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
             </BlurFadeIn>
           </div>
+
+          {/* Interactive Regional Trust Badges (Cairo · Riyadh · Dubai) */}
+          <BlurFadeIn delay={0.14}>
+            <RegionalTrustBadges />
+          </BlurFadeIn>
         </div>
       </section>
 
@@ -313,8 +341,8 @@ export function UspAndPrograms({
                           }`}
                         >
                           {tab.id === 'all'
-                            ? PROGRAMS.length
-                            : PROGRAMS.filter((p) => p.category === tab.id).length}
+                            ? programs.length
+                            : programs.filter((p) => p.category === tab.id).length}
                         </span>
                       </button>
                     );

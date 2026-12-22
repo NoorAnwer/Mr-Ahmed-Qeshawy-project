@@ -10,12 +10,49 @@ import {
 import { Check, X as XIcon } from 'lucide-react';
 import {
   COMPARISON_ROWS,
+  MEDIA_ASSETS,
   PLATFORM_CHARTS,
   PROCESS_STEPS,
 } from '../lib/data';
 import { BlurFadeIn } from './MotionPrimitives';
+import { FullScreenScrollFX, FullScreenSection } from './FullScreenScrollFX';
+
+const PROCESS_BACKGROUNDS = [
+  MEDIA_ASSETS.editorialBanner,
+  MEDIA_ASSETS.ytMarketingPlan,
+  MEDIA_ASSETS.ytAttribution,
+  MEDIA_ASSETS.heroStudio,
+];
+
+const PROCESS_RIGHT_TAGS = [
+  'Track Selection · 01',
+  'Execution Sheets · 02',
+  'Rubric Capstone · 03',
+  'Verified Portfolio · 04',
+];
 
 export function AnalyticsAndProcess() {
+  const processSections: FullScreenSection[] = PROCESS_STEPS.map((step, idx) => ({
+    id: `process-${step.number}`,
+    background: PROCESS_BACKGROUNDS[idx % PROCESS_BACKGROUNDS.length],
+    leftLabel: (
+      <span className="inline-flex items-center gap-2">
+        <span dir="ltr" className="font-mono-num text-emerald-400">
+          {step.number}
+        </span>
+        <span>{step.title}</span>
+      </span>
+    ),
+    meta: `المرحلة ${step.number} من 0${PROCESS_STEPS.length} · مختبر النمو الحديث`,
+    title: step.title,
+    description: step.description,
+    rightLabel: (
+      <span dir="ltr" className="font-mono-num">
+        {PROCESS_RIGHT_TAGS[idx] ?? `Step ${step.number}`}
+      </span>
+    ),
+  }));
+
   return (
     <>
       {/* H. PLATFORM PERFORMANCE GRID (2x2 RECHARTS) */}
@@ -136,72 +173,26 @@ export function AnalyticsAndProcess() {
         </div>
       </section>
 
-      {/* I. CONTAINED DARK #0F172A PROCESS BAND */}
-      <section className="bg-[#F8FAFC] py-16 lg:py-24">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="dark-grid-surface relative overflow-hidden rounded-[32px] border border-slate-800 px-6 py-14 sm:px-10 lg:px-14 lg:py-20">
-            <BlurFadeIn>
-              <div className="mx-auto max-w-2xl text-center">
-                <p className="text-xs font-semibold text-[#10B981]">
-                  رحلة التطبيق المنهجي خطوة بخطوة
-                </p>
-                <h2 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
-                  كيف يعمل مختبر النمو؟
-                </h2>
-                <p className="mt-3 text-sm leading-relaxed text-slate-300 sm:text-base">
-                  نظام واضح من 4 مراحل ينقلك من التعلم العشوائي إلى تنفيذ احترافي موثق
-                  بأدوات وتقييم حقيقي.
-                </p>
-              </div>
-            </BlurFadeIn>
-
-            {/* Curved Emerald Connector Line (Desktop) */}
-            <div className="relative mt-12">
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 1100 120"
-                fill="none"
-                className="pointer-events-none absolute top-1/2 left-0 hidden w-full -translate-y-1/2 lg:block"
-              >
-                <path
-                  d="M 1020 55 Q 840 10, 680 62 T 340 52 T 80 65"
-                  stroke="#10B981"
-                  strokeOpacity="0.45"
-                  strokeWidth="2.5"
-                  strokeDasharray="6 6"
-                  fill="none"
-                />
-              </svg>
-
-              <div className="relative z-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-                {PROCESS_STEPS.map((step, idx) => (
-                  <BlurFadeIn key={step.number} delay={idx * 0.08}>
-                    <div
-                      style={{ transform: `rotate(${step.tilt})` }}
-                      className="flex h-full flex-col justify-between rounded-2xl border border-slate-700/90 bg-slate-900/90 p-6 transition-transform duration-200 hover:rotate-0 hover:border-[#10B981]/60"
-                    >
-                      <div>
-                        <span
-                          dir="ltr"
-                          className="font-mono-num inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#10B981]/15 text-sm font-semibold text-[#10B981]"
-                        >
-                          {step.number}
-                        </span>
-                        <h3 className="mt-4 text-lg font-bold text-white">
-                          {step.title}
-                        </h3>
-                        <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
-                          {step.description}
-                        </p>
-                      </div>
-                    </div>
-                  </BlurFadeIn>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* I. FULL-SCREEN SCROLL FX: رحلة التطبيق المنهجي خطوة بخطوة */}
+      <FullScreenScrollFX
+        id="process-journey"
+        testId="fx-process-journey"
+        ariaLabel="رحلة التطبيق المنهجي خطوة بخطوة — كيف يعمل مختبر النمو"
+        eyebrow="رحلة التطبيق المنهجي خطوة بخطوة"
+        header="كيف يعمل مختبر النمو؟"
+        footer="نظام واضح من 4 مراحل ينقلك من التعلم العشوائي إلى تنفيذ احترافي موثق بأدوات وتقييم حقيقي"
+        sections={processSections}
+        showProgress
+        bgTransition="fade"
+        vhPerSection={72}
+        colors={{
+          accent: '#10B981',
+          stageBg: '#0F172A',
+          pageBg: '#0F172A',
+          overlay:
+            'linear-gradient(180deg, rgba(15,23,42,0.86) 0%, rgba(15,23,42,0.72) 48%, rgba(6,78,59,0.74) 100%)',
+        }}
+      />
 
       {/* J. COMPARISON MATRIX */}
       <section className="bg-[#F8FAFC] pb-20 lg:pb-24">

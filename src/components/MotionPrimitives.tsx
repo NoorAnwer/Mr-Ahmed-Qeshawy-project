@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, useInView, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { ImageOff } from 'lucide-react';
+import {
+  computeScrollCountUpFrame,
+  formatKpiFullText,
+} from '../lib/kpiCountUp';
 
 interface BlurFadeInProps {
   children: React.ReactNode;
@@ -43,6 +47,11 @@ interface CountUpKPIProps {
   suffix?: string;
   prefix?: string;
   decimals?: number;
+  durationMs?: number;
+  delayMs?: number;
+  startOnMount?: boolean;
+  showProgressBar?: boolean;
+  accentAffix?: boolean;
   className?: string;
 }
 
@@ -51,51 +60,168 @@ export function CountUpKPI({
   suffix = '',
   prefix = '',
   decimals = 0,
+  durationMs = 1550,
+  delayMs = 0,
+  startOnMount = false,
+  showProgressBar = false,
+  accentAffix = false,
   className = '',
 }: CountUpKPIProps) {
   const ref = useRef<HTMLSpanElement | null>(null);
-  const isInView = useInView(ref, { once: true, amount: 'some' });
   const prefersReduced = useReducedMotion();
-  const [displayVal, setDisplayVal] = useState<number>(prefersReduced ? target : 0);
+  const [hasEnteredView, setHasEnteredView] = useState<boolean>(
+    Boolean(startOnMount || prefersReduced)
+  );
+
+  useEffect(() => {
+    if (startOnMount || prefersReduced) {
+      setHasEnteredView(true);
+      return;
+    }
+    const el = ref.current;
+    if (!el) return;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setHasEnteredView(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setHasEnteredView(true);
+            observer.disconnect();
+            break;
+          }
+        }
+      },
+      { threshold: 0.25, rootMargin: '0px 0px -30px 0px' }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [startOnMount, prefersReduced]);
+
+  const initialFrame = computeScrollCountUpFrame({
+    elapsedMs: prefersReduced ? durationMs + delayMs : 0,
+    delayMs,
+    durationMs,
+    target,
+    decimals,
+    reducedMotion: Boolean(prefersReduced),
+  });
+
+  const [frame, setFrame] = useState(initialFrame);
+  const shouldRun = startOnMount || hasEnteredView;
 
   useEffect(() => {
     if (prefersReduced) {
-      setDisplayVal(target);
+      setFrame(
+        computeScrollCountUpFrame({
+          elapsedMs: durationMs + delayMs,
+          delayMs,
+          durationMs,
+          target,
+          decimals,
+          reducedMotion: true,
+        })
+      );
       return;
     }
-    if (!isInView) return;
+    if (!shouldRun) return;
 
-    let frameId = 0;
-    const duration = 1200;
-    const startTime = performance.now();
+    let rafId = 0;
+    const startedAt = performance.now();
 
     const tick = (now: number) => {
-      const elapsed = now - startTime;
-      const progress = Math.min(elapsed / duration, 1);
-      // Ease-out cubic
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayVal(target * eased);
-      if (progress < 1) {
-        frameId = requestAnimationFrame(tick);
-      } else {
-        setDisplayVal(target);
+      const elapsedMs = now - startedAt;
+      const next = computeScrollCountUpFrame({
+        elapsedMs,
+        delayMs,
+        durationMs,
+        target,
+        decimals,
+        reducedMotion: false,
+      });
+      setFrame(next);
+      if (!next.settled) {
+        rafId = requestAnimationFrame(tick);
       }
     };
 
-    frameId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frameId);
-  }, [isInView, target, prefersReduced]);
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [shouldRun, target, decimals, durationMs, delayMs, prefersReduced]);
 
-  const formatted =
-    decimals > 0
-      ? displayVal.toFixed(decimals)
-      : Math.round(displayVal).toLocaleString('en-US');
+  const accessibleText = formatKpiFullText({ target, prefix, suffix, decimals });
 
   return (
-    <span ref={ref} dir="ltr" className={`font-mono-num inline-block ${className}`}>
-      {prefix}
-      {formatted}
-      {suffix}
+    <span
+      ref={ref}
+      aria-label={accessibleText}
+      data-kpi-settled={frame.settled ? 'true' : 'false'}
+      data-kpi-progress={Math.round(frame.rawProgress * 100)}
+      className={`inline-flex flex-col ${showProgressBar ? 'w-full' : ''}`}
+    >
+      <motion.span
+        dir="ltr"
+        aria-hidden="true"
+        initial={false}
+        animate={
+          prefersReduced
+            ? undefined
+            : {
+                scale: frame.settled ? 1 : 0.985,
+                y: frame.settled ? 0 : 1,
+              }
+        }
+        transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+        className={`font-mono-num tabular-nums inline-flex items-baseline gap-0.5 ${className}`}
+      >
+        {prefix && (
+          <span
+            className={
+              accentAffix
+                ? 'text-[#029CE2] dark:text-[#38BDF8] transition-opacity duration-300'
+                : ''
+            }
+          >
+            {prefix}
+          </span>
+        )}
+        <span>{frame.formatted}</span>
+        {suffix && (
+          <span
+            className={
+              accentAffix
+                ? 'text-[#029CE2] dark:text-[#38BDF8] transition-transform duration-300'
+                : ''
+            }
+            style={
+              accentAffix && frame.settleGlow > 0
+                ? { transform: `scale(${1 + frame.settleGlow * 0.08})` }
+                : undefined
+            }
+          >
+            {suffix}
+          </span>
+        )}
+      </motion.span>
+      {showProgressBar && (
+        <span
+          aria-hidden="true"
+          className="mt-3 block h-[3px] w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800/90"
+        >
+          <span
+            className="block h-full w-full origin-right rounded-full"
+            style={{
+              transform: `scaleX(${frame.barScaleX})`,
+              background: 'linear-gradient(90deg, #029CE2 0%, #10B981 100%)',
+            }}
+          />
+        </span>
+      )}
     </span>
   );
 }
