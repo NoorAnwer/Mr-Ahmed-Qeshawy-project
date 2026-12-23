@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Play,
   FileSpreadsheet,
@@ -8,12 +8,23 @@ import {
   Award,
   Layers,
   Download,
+  Search,
+  Tag,
+  RotateCcw,
+  X,
 } from 'lucide-react';
 import {
   ProgramCategory,
   ProgramItem,
-  filterPrograms,
 } from '../lib/data';
+import {
+  COURSE_FILTER_TAGS,
+  computeCourseTagCounts,
+  filterCourseCatalog,
+  getProgramTagLabels,
+  toggleCourseTag,
+  type CourseTagId,
+} from '../lib/courseCatalogFilter';
 import { useSiteContent } from '../context/SiteContentContext';
 import { BlurFadeIn } from './MotionPrimitives';
 import { RegionalTrustBadges } from './RegionalTrustBadges';
@@ -52,8 +63,47 @@ export function UspAndPrograms({
   const { content } = useSiteContent();
   const programs = content.courses.programs;
   const [expandedModuleKey, setExpandedModuleKey] = useState<string>('growth-masterclass-M01');
+  const [catalogQuery, setCatalogQuery] = useState<string>('');
+  const [selectedTags, setSelectedTags] = useState<CourseTagId[]>([]);
 
-  const visiblePrograms = filterPrograms(programs, activeCategory);
+  const visiblePrograms = useMemo(
+    () =>
+      filterCourseCatalog(programs, {
+        category: activeCategory,
+        selectedTags,
+        query: catalogQuery,
+      }),
+    [programs, activeCategory, selectedTags, catalogQuery]
+  );
+
+  const tagCounts = useMemo(
+    () => computeCourseTagCounts(programs, activeCategory, catalogQuery),
+    [programs, activeCategory, catalogQuery]
+  );
+
+  const hasActiveFilters =
+    activeCategory !== 'all' ||
+    selectedTags.length > 0 ||
+    catalogQuery.trim() !== '';
+
+  const handleToggleTag = (tagId: CourseTagId) => {
+    setSelectedTags((prev) => {
+      const next = toggleCourseTag(prev, tagId);
+      trackEvent('ViewContent', {
+        catalog_tag: tagId,
+        active_tags: next.join(','),
+      });
+      return next;
+    });
+  };
+
+  const handleResetCatalogFilters = () => {
+    setCatalogQuery('');
+    setSelectedTags([]);
+    if (activeCategory !== 'all') {
+      onCategoryChange('all');
+    }
+  };
 
   const toggleModule = (key: string) => {
     setExpandedModuleKey((prev) => (prev === key ? '' : key));
@@ -309,11 +359,45 @@ export function UspAndPrograms({
                   المبيعات، إلى تأسيس مكاتب PMO أو التوجيه الفردي 1:1.
                 </p>
 
+                {/* Instant Search Input */}
+                <div className="mt-5">
+                  <label htmlFor="course-catalog-search" className="sr-only">
+                    ابحث في الكورسات والبرامج والمنهج
+                  </label>
+                  <div className="relative">
+                    <Search
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#475569] dark:text-slate-400"
+                    />
+                    <input
+                      id="course-catalog-search"
+                      data-testid="course-catalog-search"
+                      type="text"
+                      role="searchbox"
+                      value={catalogQuery}
+                      onChange={(e) => setCatalogQuery(e.target.value)}
+                      placeholder="ابحث فورياً (مثال: Meta، PMO، LinkedIn، ROAS)..."
+                      className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-10 pl-9 text-xs font-medium text-[#0F172A] placeholder:text-slate-400 transition-colors focus:border-[#029CE2] focus:outline-none focus:ring-2 focus:ring-[#029CE2]/25 dark:border-slate-700 dark:bg-slate-900 dark:text-[#F8FAFC] dark:placeholder:text-slate-500"
+                    />
+                    {catalogQuery && (
+                      <button
+                        type="button"
+                        data-testid="course-catalog-clear-search"
+                        onClick={() => setCatalogQuery('')}
+                        aria-label="مسح البحث في الكورسات"
+                        className="absolute left-2 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#0F172A] cursor-pointer dark:hover:bg-slate-800 dark:hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 {/* Category Filter Tabs */}
                 <div
                   role="tablist"
                   aria-label="تصفية البرامج حسب المسار"
-                  className="mt-6 flex flex-wrap gap-2 lg:flex-col"
+                  className="mt-4 flex flex-wrap gap-2 lg:flex-col"
                 >
                   {CATEGORY_TABS.map((tab) => {
                     const isActive = activeCategory === tab.id;
@@ -323,21 +407,22 @@ export function UspAndPrograms({
                         type="button"
                         role="tab"
                         aria-selected={isActive}
+                        data-testid={`catalog-category-${tab.id}`}
                         onClick={() => {
                           onCategoryChange(tab.id);
                           trackEvent('ViewContent', { program_filter: tab.id });
                         }}
                         className={`flex items-center justify-between rounded-xl px-4 py-2.5 text-right text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] ${
                           isActive
-                            ? 'bg-[#0F172A] text-white'
-                            : 'border border-slate-200 bg-white text-[#475569] hover:border-slate-300 hover:text-[#0F172A]'
+                            ? 'bg-[#0F172A] text-white dark:bg-[#029CE2]'
+                            : 'border border-slate-200 bg-white text-[#475569] hover:border-slate-300 hover:text-[#0F172A] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:text-white'
                         }`}
                       >
                         <span>{tab.label}</span>
                         <span
                           dir="ltr"
                           className={`font-mono-num text-xs ${
-                            isActive ? 'text-emerald-400' : 'text-slate-400'
+                            isActive ? 'text-emerald-400 dark:text-white' : 'text-slate-400'
                           }`}
                         >
                           {tab.id === 'all'
@@ -349,13 +434,70 @@ export function UspAndPrograms({
                   })}
                 </div>
 
+                {/* Interactive Tag-Based Filter Controls */}
+                <div className="mt-5 rounded-2xl border border-slate-200/90 bg-white p-4 dark:border-slate-800 dark:bg-slate-900/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      <Tag className="h-3.5 w-3.5 text-[#029CE2]" aria-hidden="true" />
+                      <span>تصفية بالوسوم والمهارات</span>
+                    </div>
+                    {selectedTags.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="catalog-clear-tags-btn"
+                        onClick={() => setSelectedTags([])}
+                        className="text-[11px] font-bold text-[#029CE2] hover:underline cursor-pointer"
+                      >
+                        مسح ({selectedTags.length})
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    role="group"
+                    aria-label="وسوم المهارات والمواضيع"
+                    className="mt-3 flex flex-wrap gap-1.5"
+                  >
+                    {COURSE_FILTER_TAGS.map((tag) => {
+                      const isSelected = selectedTags.includes(tag.id);
+                      const count = tagCounts[tag.id] ?? 0;
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          aria-pressed={isSelected}
+                          data-testid={`catalog-tag-${tag.id}`}
+                          onClick={() => handleToggleTag(tag.id)}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#029CE2] ${
+                            isSelected
+                              ? 'bg-[#029CE2] text-white shadow-xs'
+                              : count === 0
+                                ? 'border border-slate-200/60 bg-slate-50 text-slate-400 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-600'
+                                : 'border border-slate-200 bg-[#F8FAFC] text-[#334155] hover:border-[#029CE2]/60 hover:text-[#029CE2] dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
+                          }`}
+                        >
+                          <span>{tag.labelAr}</span>
+                          <span
+                            dir="ltr"
+                            className={`font-mono-num text-[10px] ${
+                              isSelected ? 'text-white/90' : 'text-slate-400'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Sticky Summary Note */}
-                <div className="mt-6 hidden rounded-2xl border border-slate-200 bg-white p-5 lg:block">
+                <div className="mt-5 hidden rounded-2xl border border-slate-200 bg-white p-5 lg:block dark:border-slate-800 dark:bg-slate-900/80">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#059669]">
                     <Layers className="h-4 w-4" aria-hidden="true" />
                     <span>منهجية التنفيذ المقيّم</span>
                   </div>
-                  <p className="mt-2 text-xs leading-relaxed text-[#475569]">
+                  <p className="mt-2 text-xs leading-relaxed text-[#475569] dark:text-slate-400">
                     اضغط على أي وحدة دراسية داخل البطاقات لمراجعة المحاور التفصيلية
                     والمهمة التطبيقية المطلوبة لكل أسبوع.
                   </p>
@@ -363,20 +505,82 @@ export function UspAndPrograms({
               </div>
             </div>
 
-            {/* Scrolling Left Column (Program Cards + Interactive Curriculum Accordions) */}
+            {/* Scrolling Left Column (Live Filter Summary + Program Cards + Interactive Curriculum Accordions) */}
             <div className="space-y-6 lg:col-span-8">
-              {visiblePrograms.map((program) => {
-                const isRecommended = program.id === recommendedProgramId;
-                return (
-                  <article
-                    key={program.id}
-                    data-program-id={program.id}
-                    className={`rounded-[24px] border bg-white p-6 sm:p-8 transition-colors ${
-                      isRecommended
-                        ? 'border-[#10B981] ring-1 ring-[#10B981]/30'
-                        : 'border-slate-200'
-                    }`}
+              {/* Live Results Bar */}
+              <div
+                aria-live="polite"
+                data-testid="course-catalog-status-bar"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-900/80"
+              >
+                <p className="font-medium text-[#475569] dark:text-slate-300">
+                  عرض{' '}
+                  <span
+                    dir="ltr"
+                    data-testid="course-catalog-match-count"
+                    className="font-mono-num font-extrabold text-[#0F172A] dark:text-[#F8FAFC]"
                   >
+                    {visiblePrograms.length}
+                  </span>{' '}
+                  من أصل{' '}
+                  <span
+                    dir="ltr"
+                    className="font-mono-num font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+                  >
+                    {programs.length}
+                  </span>{' '}
+                  برامج تدريبية واستشارية
+                </p>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    data-testid="course-catalog-reset-btn"
+                    onClick={handleResetCatalogFilters}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-bold text-[#0F172A] transition-colors hover:border-[#029CE2] hover:text-[#029CE2] cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                  >
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <span>إعادة ضبط الفلاتر</span>
+                  </button>
+                )}
+              </div>
+
+              {visiblePrograms.length === 0 ? (
+                <div
+                  data-testid="course-catalog-empty"
+                  className="rounded-[24px] border border-slate-200 bg-white px-6 py-14 text-center dark:border-slate-800 dark:bg-slate-900/80"
+                >
+                  <p className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    لم نجد برنامجاً يطابق معايير البحث والوسوم المختارة
+                  </p>
+                  <p className="mt-2 text-xs text-[#475569] dark:text-slate-400">
+                    جرّب إزالة أحد الوسوم أو البحث بكلمة أوسع مثل: Meta، ROAS، PMO، LinkedIn، أو توجيه.
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="course-catalog-empty-reset-btn"
+                    onClick={handleResetCatalogFilters}
+                    className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#029CE2] px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#0284C7] cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>عرض جميع البرامج ({programs.length})</span>
+                  </button>
+                </div>
+              ) : (
+                visiblePrograms.map((program) => {
+                  const isRecommended = program.id === recommendedProgramId;
+                  const programTagLabels = getProgramTagLabels(program);
+                  return (
+                    <article
+                      key={program.id}
+                      data-program-id={program.id}
+                      data-testid={`catalog-program-card-${program.id}`}
+                      className={`rounded-[24px] border bg-white p-6 sm:p-8 transition-colors dark:bg-slate-900/90 ${
+                        isRecommended
+                          ? 'border-[#10B981] ring-1 ring-[#10B981]/30'
+                          : 'border-slate-200 dark:border-slate-800'
+                      }`}
+                    >
                     {/* Quiet Metadata Line */}
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569]">
                       <div className="flex flex-wrap items-center gap-2">
@@ -409,9 +613,31 @@ export function UspAndPrograms({
                       {program.formatLabel}
                     </p>
 
-                    <p className="mt-3 text-sm leading-relaxed text-[#475569]">
+                    <p className="mt-3 text-sm leading-relaxed text-[#475569] dark:text-slate-300">
                       {program.summary}
                     </p>
+
+                    {/* Quiet Unboxed Skill Metadata Line (click any tag to filter) */}
+                    {programTagLabels.length > 0 && (
+                      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-medium text-[#64748B] dark:text-slate-400">
+                        {programTagLabels.map((tagItem, idx) => (
+                          <React.Fragment key={tagItem.id}>
+                            {idx > 0 && <span aria-hidden="true">·</span>}
+                            <button
+                              type="button"
+                              onClick={() => handleToggleTag(tagItem.id)}
+                              className={`transition-colors hover:text-[#029CE2] cursor-pointer ${
+                                selectedTags.includes(tagItem.id)
+                                  ? 'font-bold text-[#029CE2] underline underline-offset-4'
+                                  : ''
+                              }`}
+                            >
+                              {tagItem.labelAr}
+                            </button>
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    )}
 
                     {/* Outcomes & Tools */}
                     <div className="mt-6 grid grid-cols-1 gap-5 border-t border-slate-100 pt-5 md:grid-cols-2">
@@ -534,8 +760,9 @@ export function UspAndPrograms({
                       </span>
                     </div>
                   </article>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

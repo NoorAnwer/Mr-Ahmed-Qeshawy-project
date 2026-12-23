@@ -19,6 +19,7 @@ import {
 import { PaidCoursesSection } from '../components/PaidCoursesSection';
 import { SmartMarketerDiplomaSection } from '../components/SmartMarketerDiplomaSection';
 import { AnalyticsAndProcess } from '../components/AnalyticsAndProcess';
+import { StudentSuccessStoriesCarousel } from '../components/StudentSuccessStoriesCarousel';
 import { GraduateTestimonialsSection } from '../components/GraduateTestimonialsSection';
 import { PricingFaqFooter } from '../components/PricingFaqFooter';
 import { SiteFooter } from '../components/SiteFooter';
@@ -207,11 +208,23 @@ export function CoursesPage({
 
                   <button
                     type="button"
-                    onClick={onOpenLogin}
-                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-transparent px-4 py-3 text-xs font-semibold text-slate-300 transition-colors hover:text-[#10B981] cursor-pointer"
+                    data-testid="courses-hero-student-profile-btn"
+                    onClick={() => {
+                      trackEvent('ViewContent', { source: 'courses_hero_student_dashboard' });
+                      onNavigate('/student');
+                    }}
+                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#029CE2]/40 bg-[#029CE2]/15 px-5 py-3 text-xs font-bold text-[#38BDF8] transition-colors hover:bg-[#029CE2] hover:text-white cursor-pointer"
                   >
                     <UserCheck className="h-4 w-4" aria-hidden="true" />
-                    <span>دخول المتدربين</span>
+                    <span>بروفايل ولوحة الطالب</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenLogin}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent px-3 py-3 text-xs font-semibold text-slate-300 transition-colors hover:text-[#10B981] cursor-pointer"
+                  >
+                    <span>تسجيل الدخول</span>
                   </button>
                 </div>
               </div>
@@ -296,8 +309,11 @@ export function CoursesPage({
           </div>
         </section>
 
-        {/* 2. Flagship Course — Smart Marketer Diploma (10 Modules / 107 Lessons live from CMS) */}
-        <SmartMarketerDiplomaSection onOpenCheckout={onOpenCheckout} />
+        {/* 2. Flagship Course — Smart Marketer Diploma (10 Modules / 107 Lessons + Recharts 12-Month ROI Forecast) */}
+        <SmartMarketerDiplomaSection
+          currency={currency}
+          onOpenCheckout={onOpenCheckout}
+        />
 
         {/* 3. Hands-On Growth Lab Interactive Tools */}
         <InteractiveToolsWorkbench
@@ -337,6 +353,9 @@ export function CoursesPage({
           onOpenConsult={onOpenConsult}
           hideFooter
         />
+
+        {/* Dedicated Student Success Stories Carousel with Verified Quotes & Gradient Border Highlights */}
+        <StudentSuccessStoriesCarousel />
 
         {/* Student Proof & Verified Graduate Results */}
         <GraduateTestimonialsSection />

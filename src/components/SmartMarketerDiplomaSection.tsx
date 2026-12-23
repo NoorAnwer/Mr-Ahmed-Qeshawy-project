@@ -26,9 +26,11 @@ import {
   type Lesson,
   type Module,
 } from '../data/smartMarketerDiploma';
-import type { CheckoutPlan } from '../lib/pricing';
+import type { CheckoutPlan, CurrencyCode } from '../lib/pricing';
+import { CourseRoiForecastChart } from './CourseRoiForecastChart';
 
 export interface SmartMarketerDiplomaSectionProps {
+  currency?: CurrencyCode;
   onOpenCheckout: (planId: CheckoutPlan['id']) => void;
 }
 
@@ -94,7 +96,7 @@ function getSafeVideoEmbed(url: string): {
 
 export const SmartMarketerDiplomaSection: React.FC<
   SmartMarketerDiplomaSectionProps
-> = ({ onOpenCheckout }) => {
+> = ({ currency = 'USD', onOpenCheckout }) => {
   const { content } = useSiteContent();
   const diploma = content.diploma;
 
@@ -1018,6 +1020,12 @@ export const SmartMarketerDiplomaSection: React.FC<
             ))}
           </div>
         </div>
+
+        {/* ── BAND 5: INTERACTIVE 12-MONTH ROI FORECAST CHART (RECHARTS) ─── */}
+        <CourseRoiForecastChart
+          initialCurrency={currency}
+          onOpenCheckout={onOpenCheckout}
+        />
       </div>
 
       {/* ── FREE LESSON PREVIEW MODAL ──────────────────────────────────────── */}

@@ -222,6 +222,10 @@ export function SiteFooter({
                   badge: activePath === '/about' ? 'الحالية' : undefined,
                 },
                 {
+                  label: 'بروفايل ولوحة الطالب',
+                  onClick: () => onNavigate('/student'),
+                },
+                {
                   label: 'الباقات والأسعار',
                   onClick: () => onNavigate('/#pricing'),
                 },

@@ -32,6 +32,7 @@ interface StudentDashboardModalProps {
   onClose: () => void;
   onGoToPricing: () => void;
   onOpenAdmin?: () => void;
+  onOpenFullProfile?: () => void;
 }
 
 interface StudentProfile {
@@ -62,6 +63,7 @@ export function StudentDashboardModal({
   onClose,
   onGoToPricing,
   onOpenAdmin,
+  onOpenFullProfile,
 }: StudentDashboardModalProps) {
   const { user: firebaseUser, isAdmin } = useSiteContent();
   const [authMode, setAuthMode] = useState<'signup' | 'signin'>('signup');
@@ -494,6 +496,18 @@ export function StudentDashboardModal({
                     <span>دوراتي المكتملة ({student.completedCourseIds.length})</span>
                   </button>
                 </div>
+
+                {onOpenFullProfile && (
+                  <button
+                    type="button"
+                    data-testid="student-open-full-profile-btn"
+                    onClick={onOpenFullProfile}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#029CE2] px-3 py-1.5 text-xs font-bold text-white transition hover:bg-[#0284C7]"
+                  >
+                    <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>صفحة بروفايل الطالب الكاملة</span>
+                  </button>
+                )}
 
                 {isAdmin && onOpenAdmin && (
                   <button

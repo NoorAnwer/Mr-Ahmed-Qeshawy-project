@@ -32,6 +32,26 @@ import {
   resolvePublicPage,
 } from './publicRoutes';
 import {
+  buildRoiForecastSeries,
+  formatCompactAxisValue,
+  formatForecastCurrency,
+} from './roiForecast';
+import {
+  STUDENT_SUCCESS_STORIES,
+  filterSuccessStories,
+  getSuccessStoryWindow,
+  stepSuccessStoryIndex,
+} from './studentSuccessStories';
+import {
+  advanceCourseLesson,
+  computeStudentOverviewMetrics,
+  createDefaultStudentPortalState,
+  enrollStudentInCourse,
+  evaluateCertificateUnlock,
+  getRecommendedCoursesForStudent,
+  submitCourseAssignment,
+} from './studentPortal';
+import {
   convertPrice,
   formatPrice,
   validateCheckoutForm,
@@ -144,6 +164,24 @@ import {
   FAQ_ITEMS,
   filterFaqItems,
 } from './data';
+import {
+  COURSE_FILTER_TAGS,
+  computeCourseTagCounts,
+  filterCourseCatalog,
+  getProgramTags,
+  toggleCourseTag,
+} from './courseCatalogFilter';
+import {
+  buildCoursesFaqSchemaJsonLd,
+  buildDynamicFaqList,
+  computeFaqTopicCounts,
+  filterDynamicFaqs,
+  serializeCoursesFaqSchema,
+} from './faqAccordion';
+import {
+  areCourseAssignmentsCompleted,
+  buildStudentProgressAnalytics,
+} from './studentAnalytics';
 import {
   BUSINESS_MODEL_PRESETS,
   buildBusinessModelInput,
@@ -3062,3 +3100,238 @@ test('54. Retro dot-matrix QESHAWY wordmark generates valid grid points & live p
   assert.ok(boostedActive >= baseActive);
   assert.ok(baseBg < baseActive);
 });
+
+test('55. 12-Month ROI forecast builds monotonic upside, payback month, track scaling, and currency formatting', () => {
+  const diploma = buildRoiForecastSeries({
+    monthlyAdSpendUsd: 2000,
+    currentRoas: 1.8,
+    track: 'diploma',
+    currency: 'USD',
+  });
+  assert.equal(diploma.points.length, 12);
+  assert.ok(diploma.totalProjected12m > diploma.totalBaseline12m);
+  assert.ok(diploma.totalNetUpside12m > 0);
+  assert.ok(diploma.paybackMonth !== null && diploma.paybackMonth >= 1 && diploma.paybackMonth <= 12);
+  assert.ok(diploma.month12Roas > 1.8);
+
+  // Higher track yields stronger upside
+  const cohort = buildRoiForecastSeries({
+    monthlyAdSpendUsd: 2000,
+    currentRoas: 1.8,
+    track: 'cohort',
+    currency: 'USD',
+  });
+  assert.ok(cohort.totalProjected12m > diploma.totalProjected12m);
+
+  // Currency formatting works cleanly
+  assert.equal(formatForecastCurrency(1450, 'USD'), '$1,450');
+  assert.equal(formatCompactAxisValue(12500, 'USD'), '$13K');
+
+  // Monotonic cumulative upside
+  for (let i = 1; i < diploma.points.length; i++) {
+    assert.ok(diploma.points[i].cumulativeUpside >= diploma.points[i - 1].cumulativeUpside);
+  }
+});
+
+test('56. Student Profile Dashboard gates certificates strictly on lessons + assignments and computes course recommendations', () => {
+  const initial = createDefaultStudentPortalState({
+    nameAr: 'ياسين طارق',
+    nameEn: 'Yassin Tarek',
+    city: 'القاهرة',
+  });
+
+  // Growth masterclass starts 100% completed -> unlocked with student name + serial code
+  const gmmEnr = initial.enrolledCourses.find((c) => c.courseId === 'growth-masterclass')!;
+  const gmmCheck = evaluateCertificateUnlock(gmmEnr, initial.assignments);
+  assert.equal(gmmCheck.unlocked, true);
+  assert.equal(initial.issuedCertificates['growth-masterclass']?.studentName, 'ياسين طارق');
+
+  // Meta attribution starts with 7/8 lessons and 1 pending assignment -> strictly LOCKED
+  const matEnr = initial.enrolledCourses.find((c) => c.courseId === 'meta-attribution')!;
+  const matLocked = evaluateCertificateUnlock(matEnr, initial.assignments);
+  assert.equal(matLocked.unlocked, false);
+  assert.equal(matLocked.remainingLessons, 1);
+  assert.equal(matLocked.remainingAssignments, 1);
+  assert.equal(initial.issuedCertificates['meta-attribution'], undefined);
+
+  // Completing the remaining lesson alone STILL keeps certificate locked until assignment is submitted
+  const afterLesson = advanceCourseLesson(initial, 'meta-attribution');
+  const matStillLocked = evaluateCertificateUnlock(
+    afterLesson.enrolledCourses.find((c) => c.courseId === 'meta-attribution')!,
+    afterLesson.assignments
+  );
+  assert.equal(matStillLocked.unlocked, false);
+  assert.equal(matStillLocked.remainingLessons, 0);
+  assert.equal(matStillLocked.remainingAssignments, 1);
+
+  // Submitting the pending assignment automatically unlocks and issues the verified certificate
+  const afterAssignment = submitCourseAssignment(afterLesson, 'asgn-mat-2', 'تم التسليم');
+  const matUnlocked = evaluateCertificateUnlock(
+    afterAssignment.enrolledCourses.find((c) => c.courseId === 'meta-attribution')!,
+    afterAssignment.assignments
+  );
+  assert.equal(matUnlocked.unlocked, true);
+  assert.ok(afterAssignment.issuedCertificates['meta-attribution']?.serial.startsWith('QSH-'));
+  assert.equal(afterAssignment.issuedCertificates['meta-attribution']?.studentName, 'ياسين طارق');
+
+  // Recommendations exclude enrolled courses and update dynamically when enrolling
+  const recommendedBefore = getRecommendedCoursesForStudent(afterAssignment.enrolledCourses);
+  assert.ok(recommendedBefore.some((c) => c.id === 'pmo-governance'));
+  assert.ok(!recommendedBefore.some((c) => c.id === 'growth-masterclass'));
+
+  const afterEnroll = enrollStudentInCourse(afterAssignment, 'pmo-governance');
+  const recommendedAfter = getRecommendedCoursesForStudent(afterEnroll.enrolledCourses);
+  assert.ok(!recommendedAfter.some((c) => c.id === 'pmo-governance'));
+
+  const overview = computeStudentOverviewMetrics(afterEnroll);
+  assert.equal(overview.enrolledCount, 3);
+  assert.equal(overview.unlockedCertificatesCount, 2);
+});
+
+test('57. Student Success Stories carousel filters by track and wraps indices safely', () => {
+  assert.ok(STUDENT_SUCCESS_STORIES.length >= 5);
+  const diplomaStories = filterSuccessStories(STUDENT_SUCCESS_STORIES, 'diploma');
+  assert.ok(diplomaStories.length >= 2);
+  assert.ok(diplomaStories.every((s) => s.track === 'diploma'));
+
+  assert.equal(stepSuccessStoryIndex(0, -1, 5), 4);
+  assert.equal(stepSuccessStoryIndex(4, 1, 5), 0);
+
+  const window3 = getSuccessStoryWindow(STUDENT_SUCCESS_STORIES, 3, 3);
+  assert.equal(window3.length, 3);
+  assert.equal(window3[0].id, STUDENT_SUCCESS_STORIES[3].id);
+  assert.equal(window3[2].id, STUDENT_SUCCESS_STORIES[0].id);
+});
+
+test('58. Enhanced course catalog filter supports multi-tag intersection, instant Arabic/English search, and live tag counts', () => {
+  assert.ok(COURSE_FILTER_TAGS.length >= 6);
+
+  // Tag derivation classifies flagship programs accurately
+  const growthProgram = PROGRAMS.find((p) => p.id === 'growth-masterclass')!;
+  const growthTags = getProgramTags(growthProgram);
+  assert.ok(growthTags.includes('meta-ads'));
+  assert.ok(growthTags.includes('attribution'));
+  assert.ok(growthTags.includes('certificate'));
+
+  // Tag-based filtering narrows catalog cleanly
+  const pmoFiltered = filterCourseCatalog(PROGRAMS, {
+    category: 'all',
+    selectedTags: ['pmo'],
+    query: '',
+  });
+  assert.equal(pmoFiltered.length, 1);
+  assert.equal(pmoFiltered[0].id, 'pmo-governance');
+
+  // Multi-tag intersection narrows accurately and toggles cleanly
+  const toggledOn = toggleCourseTag([], 'meta-ads');
+  assert.deepEqual(toggledOn, ['meta-ads']);
+  const toggledOff = toggleCourseTag(toggledOn, 'meta-ads');
+  assert.deepEqual(toggledOff, []);
+
+  // Instant search works across Arabic and English curriculum terms
+  const linkedinMatches = filterCourseCatalog(PROGRAMS, {
+    category: 'all',
+    selectedTags: [],
+    query: 'LinkedIn',
+  });
+  assert.ok(linkedinMatches.some((p) => p.id === 'personal-branding'));
+
+  const arabicMatches = filterCourseCatalog(PROGRAMS, {
+    category: 'all',
+    selectedTags: [],
+    query: 'إحالة',
+  });
+  assert.equal(arabicMatches.length, 1);
+  assert.equal(arabicMatches[0].id, 'growth-masterclass');
+
+  // Live tag counts reflect active category & query
+  const counts = computeCourseTagCounts(PROGRAMS, 'all', '');
+  assert.ok(counts['meta-ads'] >= 1);
+  assert.ok(counts['pmo'] >= 1);
+  assert.ok(counts['templates'] >= 3);
+});
+
+test('59. Dynamic FAQ accordion merges CMS + student FAQs, filters by topic/search, and outputs valid XSS-safe FAQPage JSON-LD', () => {
+  const merged = buildDynamicFaqList(FAQ_ITEMS);
+  assert.ok(merged.length >= FAQ_ITEMS.length + 3);
+
+  // Deduplicates when CMS already includes a matching question
+  const withDup = buildDynamicFaqList([
+    ...FAQ_ITEMS,
+    { question: FAQ_ITEMS[0].question, answer: 'duplicate' },
+  ]);
+  assert.equal(withDup.length, merged.length);
+
+  // Topic filtering & counts sum accurately
+  const counts = computeFaqTopicCounts(merged, '');
+  assert.equal(counts.all, merged.length);
+  assert.equal(
+    counts.curriculum + counts.enrollment + counts.certificate + counts.mentorship,
+    merged.length
+  );
+
+  const certFaqs = filterDynamicFaqs(merged, { topic: 'certificate', query: '' });
+  assert.ok(certFaqs.length >= 2);
+  assert.ok(certFaqs.every((f) => f.topic === 'certificate'));
+
+  // Search filtering matches Arabic queries reliably
+  const paymentSearch = filterDynamicFaqs(merged, { topic: 'all', query: 'InstaPay' });
+  assert.ok(paymentSearch.length >= 1);
+
+  // Schema.org FAQPage JSON-LD validity & XSS safety
+  const schema = buildCoursesFaqSchemaJsonLd(merged, 'https://qeshawy.com/courses');
+  assert.equal(schema['@context'], 'https://schema.org');
+  assert.equal(schema['@type'], 'FAQPage');
+  const mainEntity = schema.mainEntity as Array<{
+    '@type': string;
+    name: string;
+    acceptedAnswer: { '@type': string; text: string };
+  }>;
+  assert.equal(mainEntity.length, merged.length);
+  assert.equal(mainEntity[0]['@type'], 'Question');
+  assert.equal(mainEntity[0].acceptedAnswer['@type'], 'Answer');
+
+  const xssSafe = serializeCoursesFaqSchema([
+    {
+      id: 'xss',
+      question: 'Test </script><script>alert(1)</script>',
+      answer: 'Safe answer',
+      topic: 'curriculum',
+      topicLabelAr: 'المنهج والأدوات',
+    },
+  ]);
+  assert.ok(!xssSafe.includes('</script>'));
+});
+
+test('60. Student progress analytics computes live modules, assignment scores, learning velocity, and assignment completion trigger', () => {
+  const initial = createDefaultStudentPortalState({ nameAr: 'سارة علي' });
+  const statsBefore = buildStudentProgressAnalytics(initial, '8w');
+
+  assert.equal(statsBefore.series.length, 8);
+  assert.equal(statsBefore.totalCompletedModules, 19);
+  assert.equal(statsBefore.series[7].completedModules, 19);
+  assert.equal(statsBefore.allAssignmentsCompleted, false);
+  assert.equal(areCourseAssignmentsCompleted(initial, 'meta-attribution'), false);
+  assert.ok(statsBefore.avgAssignmentScore >= 85);
+  assert.ok(statsBefore.currentVelocityPerWeek > 0);
+
+  // 4-week range returns trailing 4 data points
+  const stats4w = buildStudentProgressAnalytics(initial, '4w');
+  assert.equal(stats4w.series.length, 4);
+  assert.equal(stats4w.series[3].completedModules, 19);
+
+  // Advancing a lesson and submitting the last pending assignment updates analytics in real time
+  const afterLesson = advanceCourseLesson(initial, 'meta-attribution');
+  const afterAllAsgns = submitCourseAssignment(afterLesson, 'asgn-mat-2', 'Done');
+
+  assert.equal(areCourseAssignmentsCompleted(afterAllAsgns, 'meta-attribution'), true);
+  const statsAfter = buildStudentProgressAnalytics(afterAllAsgns, '8w');
+  assert.equal(statsAfter.totalCompletedModules, 20);
+  assert.equal(statsAfter.completionRatePct, 100);
+  assert.equal(statsAfter.allAssignmentsCompleted, true);
+  assert.equal(statsAfter.completedAssignmentsCount, statsAfter.totalAssignmentsCount);
+  assert.ok(statsAfter.currentVelocityPerWeek > statsBefore.currentVelocityPerWeek);
+});
+
+
+

@@ -1,14 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ChevronDown,
   ArrowLeft,
   ArrowUpLeft,
   MessageCircle,
   Mail,
   Phone,
   Clock,
-  Search,
-  X,
 } from 'lucide-react';
 import {
   AdvancedTierId,
@@ -16,7 +13,6 @@ import {
   CurrencyCode,
   isValidEmail,
 } from '../lib/pricing';
-import { filterFaqItems } from '../lib/data';
 import { useSiteContent } from '../context/SiteContentContext';
 import { sanitizeUrl } from '../lib/siteContent';
 import {
@@ -24,7 +20,7 @@ import {
   type QeshawyPaymentMode,
   type QeshawyPlan,
 } from '../types/pricing';
-import { BlurFadeIn } from './MotionPrimitives';
+import { DynamicFaqAccordion } from './DynamicFaqAccordion';
 import { QeshawyPricing } from './QeshawyPricing';
 import RidgelineDitherFooter, {
   RidgelineColumn,
@@ -68,30 +64,13 @@ export function PricingFaqFooter({
   hideFooter = false,
 }: PricingFaqFooterProps) {
   const { content } = useSiteContent();
-  const faqItems = content.proof.faqs;
   const socialLinks = content.social.links;
   const glassPricing = content.pricing.glassPricing;
 
-  const [openFaqQuestion, setOpenFaqQuestion] = useState<string>(
-    faqItems[0]?.question ?? ''
-  );
-  const [faqQuery, setFaqQuery] = useState<string>('');
   const [clocks, setClocks] = useState(getCityTimes);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterError, setNewsletterError] = useState('');
   const [newsletterSuccess, setNewsletterSuccess] = useState(false);
-
-  const filteredFaqItems = filterFaqItems(faqItems, faqQuery);
-
-  const handleFaqSearchChange = (value: string) => {
-    setFaqQuery(value);
-    const matches = filterFaqItems(faqItems, value);
-    if (value.trim() && matches.length > 0) {
-      setOpenFaqQuestion(matches[0].question);
-    } else if (!value.trim() && !openFaqQuestion && faqItems[0]) {
-      setOpenFaqQuestion(faqItems[0].question);
-    }
-  };
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -170,130 +149,12 @@ export function PricingFaqFooter({
       />
 
 
-      {/* P. INTERACTIVE FAQ ACCORDION + DARK FINAL CTA BAND WITH ROTATING BADGE */}
-      <section id="faq" className="scroll-mt-24 border-t border-slate-200/80 bg-[#F8FAFC] py-20 lg:py-24">
-        <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
-          <BlurFadeIn>
-            <div className="text-center">
-              <p className="text-xs font-semibold text-[#0284C7]">إجابات واضحة ومباشرة</p>
-              <h2 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-3xl">
-                الأسئلة الشائعة حول مختبر القيشاوي
-              </h2>
-            </div>
-          </BlurFadeIn>
+      {/* P. DYNAMIC FAQ ACCORDION WITH SCHEMA.ORG MARKUP */}
+      <DynamicFaqAccordion onOpenConsult={onOpenConsult} />
 
-          {/* Real-Time FAQ Search Input */}
-          <div className="mt-8">
-            <label htmlFor="faq-search-input" className="sr-only">
-              ابحث في الأسئلة الشائعة
-            </label>
-            <div className="relative">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute right-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#475569]"
-              />
-              <input
-                id="faq-search-input"
-                type="text"
-                role="searchbox"
-                value={faqQuery}
-                onChange={(e) => handleFaqSearchChange(e.target.value)}
-                placeholder="ابحث في الأسئلة الشائعة (مثال: الدفع، InstaPay، الشهادة، المبتدئين، PMO)..."
-                className="w-full rounded-2xl border border-slate-200 bg-white py-3.5 pr-11 pl-11 text-sm text-[#0F172A] placeholder:text-slate-400 transition-colors focus:border-[#10B981] focus:outline-none focus:ring-2 focus:ring-[#10B981]/25"
-              />
-              {faqQuery && (
-                <button
-                  type="button"
-                  onClick={() => handleFaqSearchChange('')}
-                  aria-label="مسح البحث في الأسئلة الشائعة"
-                  className="absolute left-3 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-[#475569] transition-colors hover:bg-slate-100 hover:text-[#0F172A] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-
-            {faqQuery.trim() !== '' && (
-              <p
-                aria-live="polite"
-                className="mt-2.5 px-1 text-xs font-medium text-[#475569]"
-              >
-                عرض{' '}
-                <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
-                  {filteredFaqItems.length}
-                </span>{' '}
-                من أصل{' '}
-                <span dir="ltr" className="font-mono-num font-semibold text-[#0F172A]">
-                  {faqItems.length}
-                </span>{' '}
-                أسئلة
-              </p>
-            )}
-          </div>
-
-          <div className="mt-4 divide-y divide-slate-200 rounded-[24px] border border-slate-200 bg-white">
-            {filteredFaqItems.length > 0 ? (
-              filteredFaqItems.map((item) => {
-                const isOpen = openFaqQuestion === item.question;
-                return (
-                  <div key={item.question}>
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      onClick={() =>
-                        setOpenFaqQuestion(isOpen ? '' : item.question)
-                      }
-                      className="flex w-full items-center justify-between gap-4 px-6 py-5 text-right transition-colors hover:bg-slate-50/80 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#10B981]"
-                    >
-                      <span className="text-sm font-bold text-[#0F172A] sm:text-base">
-                        {item.question}
-                      </span>
-                      <ChevronDown
-                        className={`h-5 w-5 shrink-0 text-[#475569] transition-transform duration-200 ${
-                          isOpen ? 'rotate-180 text-[#059669]' : ''
-                        }`}
-                        aria-hidden="true"
-                      />
-                    </button>
-                    {isOpen && (
-                      <div className="px-6 pb-5 text-sm leading-relaxed text-[#475569]">
-                        {item.answer}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            ) : (
-              <div className="px-6 py-10 text-center">
-                <p className="text-sm font-semibold text-[#0F172A]">
-                  لم نجد سؤالاً مطابقاً لـ «{faqQuery.trim()}»
-                </p>
-                <p className="mt-1.5 text-xs text-[#475569]">
-                  جرّب كلمة بحث أخرى مثل: الدفع، الشهادة، الأدوات، المبتدئين، أو PMO.
-                </p>
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => handleFaqSearchChange('')}
-                    className="rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] transition-colors hover:bg-slate-50 cursor-pointer"
-                  >
-                    عرض جميع الأسئلة
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenConsult('تدقيق تسويقي')}
-                    className="rounded-full bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 cursor-pointer"
-                  >
-                    اسأل فريق القيشاوي مباشرة
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Rounded Dark #0F172A Final CTA Band with Rotating Circular Badge */}
-        <div className="mx-auto mt-16 max-w-7xl px-4 sm:px-6 lg:px-8">
+      {/* DARK FINAL CTA BAND WITH ROTATING BADGE */}
+      <section className="relative z-10 bg-[#F8FAFC] pb-20 pt-2 lg:pb-24 dark:bg-[#090F1D]">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="dark-grid-surface relative overflow-hidden rounded-[32px] border border-slate-800 px-6 py-12 sm:px-12 sm:py-16">
             <div className="flex flex-col items-start justify-between gap-10 lg:flex-row lg:items-center">
               <div className="max-w-2xl">

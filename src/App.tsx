@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ProfilePage } from './pages/ProfilePage';
 import { CoursesPage } from './pages/CoursesPage';
+import { StudentProfilePage } from './pages/StudentProfilePage';
 import { LabToolTab } from './components/InteractiveToolsWorkbench';
 import {
   CheckoutModal,
@@ -50,6 +51,12 @@ function isAdminPath(pathname?: string): boolean {
   return p.startsWith('/admin');
 }
 
+function isStudentPath(pathname?: string): boolean {
+  if (typeof window === 'undefined') return false;
+  const p = (pathname ?? window.location.pathname).toLowerCase();
+  return p === '/student' || p.startsWith('/student/');
+}
+
 function getInitialPathname(): string {
   if (typeof window === 'undefined') return '/';
   return window.location.pathname || '/';
@@ -60,6 +67,7 @@ function QeshawyAppShell() {
     getInitialPathname()
   );
   const onAdminRoute = isAdminPath(currentPathname);
+  const onStudentRoute = isStudentPath(currentPathname);
   const activePublicPage = resolvePublicPage(currentPathname);
   const activePublicPath: PublicRoutePath =
     activePublicPage === 'about' ? '/about' : '/';
@@ -150,6 +158,16 @@ function QeshawyAppShell() {
         return;
       }
 
+      // Dedicated Student Profile Dashboard route (/student)
+      if (trimmed === '/student' || trimmed.startsWith('/student/')) {
+        if (typeof window !== 'undefined' && window.location.pathname !== '/student') {
+          window.history.pushState({}, '', '/student');
+        }
+        setCurrentPathname('/student');
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' as ScrollBehavior });
+        return;
+      }
+
       const target = parseRouteTarget(trimmed);
       const nextUrl = target.hash ? `${target.path}#${target.hash}` : target.path;
 
@@ -222,6 +240,25 @@ function QeshawyAppShell() {
         onThemeChange={handleSetSiteTheme}
         onBackToSite={() => navigateTo('/')}
       />
+    );
+  }
+
+  if (onStudentRoute) {
+    return (
+      <>
+        <StudentProfilePage
+          siteTheme={siteTheme}
+          onToggleTheme={handleToggleSiteTheme}
+          onBackToSite={() => navigateTo('/')}
+          onOpenCheckout={(planId) => setCheckoutPlanId(planId)}
+        />
+        <CheckoutModal
+          planId={checkoutPlanId}
+          currency={currency}
+          onCurrencyChange={setCurrency}
+          onClose={() => setCheckoutPlanId(null)}
+        />
+      </>
     );
   }
 
@@ -359,6 +396,10 @@ function QeshawyAppShell() {
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
         onGoToPricing={handleGoToPricing}
+        onOpenFullProfile={() => {
+          setLoginOpen(false);
+          navigateTo('/student');
+        }}
       />
     </div>
   );
