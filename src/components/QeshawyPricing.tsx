@@ -16,7 +16,8 @@ import {
   useReducedMotion,
   useSpring,
 } from 'framer-motion';
-import { ArrowLeft, Check, Loader2, MessageCircle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Loader2, MessageCircle, Sparkles } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 import {
   DEFAULT_PRICING_CONFIG,
   computeMaxSavePercent,
@@ -443,6 +444,8 @@ function TactileRtlCta({
   testId: string;
   onClick: () => void;
 }) {
+  const { isEn } = useLanguage();
+  const DirectionalArrow = isEn ? ArrowRight : ArrowLeft;
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const [hovered, setHovered] = useState(false);
   const [ripples, setRipples] = useState<Array<{ id: number; x: number; y: number }>>(
@@ -553,7 +556,7 @@ function TactileRtlCta({
               transition={{ duration: 0.16, ease: EASE_OUT }}
               className="whitespace-nowrap"
             >
-              جارٍ تجهيز الباقة…
+              {isEn ? 'Preparing plan…' : 'جارٍ تجهيز الباقة…'}
             </motion.span>
           ) : phase === 'done' ? (
             <motion.span
@@ -564,7 +567,7 @@ function TactileRtlCta({
               transition={{ duration: 0.18, ease: EASE_OUT }}
               className="whitespace-nowrap"
             >
-              تم اختيار الباقة
+              {isEn ? 'Plan selected' : 'تم اختيار الباقة'}
             </motion.span>
           ) : (
             <motion.span
@@ -581,10 +584,10 @@ function TactileRtlCta({
         </AnimatePresence>
       </span>
 
-      {/* Circular icon chip anchored on the LEFT for natural RTL flow */}
+      {/* Circular icon chip anchored on the trailing edge */}
       <span
         aria-hidden="true"
-        className={`absolute left-[6px] top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full transition-colors duration-300 ${
+        className={`absolute end-[6px] top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full transition-colors duration-300 ${
           isActiveFill
             ? 'bg-[#0F172A]/90 text-[#F8FAFC]'
             : 'bg-white/12 text-[#F8FAFC]'
@@ -600,11 +603,11 @@ function TactileRtlCta({
             animate={
               reducedMotion
                 ? undefined
-                : { x: hovered ? -3 : 0 }
+                : { x: hovered ? (isEn ? 3 : -3) : 0 }
             }
             transition={{ type: 'spring', stiffness: 360, damping: 22 }}
           >
-            <ArrowLeft className="h-4 w-4" />
+            <DirectionalArrow className="h-4 w-4" />
           </motion.span>
         )}
       </span>
@@ -642,6 +645,7 @@ function QeshawyPricingCard({
   cardRef?: (el: HTMLDivElement | null) => void;
   onSelect: (plan: QeshawyPlan, mode: QeshawyPaymentMode) => void;
 }) {
+  const { isEn } = useLanguage();
   const localRef = useRef<HTMLDivElement | null>(null);
   const [ctaPhase, setCtaPhase] = useState<'idle' | 'loading' | 'done'>('idle');
   const timersRef = useRef<number[]>([]);
@@ -738,7 +742,8 @@ function QeshawyPricingCard({
     [cardRef]
   );
 
-  const badgeText = plan.badge?.trim() || (plan.popular ? 'الأكثر طلباً' : '');
+  const badgeText =
+    plan.badge?.trim() || (plan.popular ? (isEn ? 'Most Popular' : 'الأكثر طلباً') : '');
 
   return (
     <motion.div
@@ -817,7 +822,7 @@ function QeshawyPricingCard({
           style={reducedMotion ? undefined : { transform: 'translateZ(12px)' }}
         >
           {/* Subtitle & Name */}
-          <div className={badgeText ? 'pt-9 pl-4' : ''}>
+          <div className={badgeText ? 'pt-9 pe-4' : ''}>
             <p
               dir="auto"
               className="text-xs font-semibold tracking-wide text-[#38BDF8]"
@@ -842,8 +847,12 @@ function QeshawyPricingCard({
             />
             <span className="text-xs font-medium text-slate-300">
               {mode === 'onetime'
-                ? 'دفع مرة واحدة'
-                : `/ شهر × ${plan.installmentsCount}`}
+                ? isEn
+                  ? 'One-time payment'
+                  : 'دفع مرة واحدة'
+                : isEn
+                  ? `/ mo × ${plan.installmentsCount}`
+                  : `/ شهر × ${plan.installmentsCount}`}
             </span>
           </div>
 
@@ -852,39 +861,41 @@ function QeshawyPricingCard({
             {mode === 'onetime' ? (
               planSavePct > 0 ? (
                 <>
-                  وفر{' '}
+                  {isEn ? 'Save ' : 'وفر '}
                   <span
                     dir="ltr"
                     className="font-mono-num font-semibold text-[#34D399] tabular-nums"
                   >
                     {planSavePct}%
                   </span>{' '}
-                  مقارنة بالتقسيط (
+                  {isEn ? 'vs. installments (' : 'مقارنة بالتقسيط ('}
                   <span dir="ltr" className="font-mono-num tabular-nums">
                     {fullInstallmentTotal}
                   </span>
                   )
                 </>
+              ) : isEn ? (
+                'Full & instant access to lessons and tools'
               ) : (
                 'وصول كامل وفوري للمحتوى والأدوات'
               )
             ) : (
               <>
-                إجمالي التقسيط{' '}
+                {isEn ? 'Installment total ' : 'إجمالي التقسيط '}
                 <span
                   dir="ltr"
                   className="font-mono-num font-semibold text-slate-200 tabular-nums"
                 >
                   {fullInstallmentTotal}
                 </span>{' '}
-                · أو{' '}
+                {isEn ? '· or ' : '· أو '}
                 <span
                   dir="ltr"
                   className="font-mono-num font-semibold text-[#34D399] tabular-nums"
                 >
                   {fullOneTimeDisplay}
                 </span>{' '}
-                كاش
+                {isEn ? 'one-time' : 'كاش'}
               </>
             )}
           </p>
@@ -970,6 +981,7 @@ export function QeshawyPricing({
   onSelect,
   onPaymentModeChange,
 }: QeshawyPricingProps) {
+  const { dir, isEn } = useLanguage();
   const prefersReduced = Boolean(useReducedMotion());
   const isChromium = useIsChromium();
   const finePointer = useFinePointer();
@@ -1073,7 +1085,7 @@ export function QeshawyPricing({
     <section
       ref={sectionRef}
       id="pricing"
-      dir="rtl"
+      dir={dir}
       data-testid="qeshawy-glass-pricing"
       data-water-refraction={water ? 'on' : 'off'}
       data-payment-mode={mode}
@@ -1194,7 +1206,7 @@ export function QeshawyPricing({
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <div
               role="group"
-              aria-label="اختيار نظام الدفع"
+              aria-label={isEn ? 'Select payment mode' : 'اختيار نظام الدفع'}
               className="inline-flex items-center gap-1 rounded-full border border-slate-100/15 bg-slate-900/75 p-1.5 backdrop-blur-md"
             >
               <button
@@ -1217,7 +1229,7 @@ export function QeshawyPricing({
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                دفع مرة واحدة
+                {isEn ? 'One-Time Payment' : 'دفع مرة واحدة'}
               </button>
               <button
                 type="button"
@@ -1239,7 +1251,9 @@ export function QeshawyPricing({
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                تقسيط {primaryInstallmentsCount} دفعات
+                {isEn
+                  ? `${primaryInstallmentsCount} Installments`
+                  : `تقسيط ${primaryInstallmentsCount} دفعات`}
               </button>
             </div>
 
@@ -1253,7 +1267,7 @@ export function QeshawyPricing({
                 }}
                 className="inline-flex items-center rounded-full px-3.5 py-1.5 text-xs font-bold whitespace-nowrap"
               >
-                وفر حتى{' '}
+                {isEn ? 'Save up to' : 'وفر حتى'}{' '}
                 <span
                   dir="ltr"
                   className="font-mono-num mx-1 tabular-nums"
@@ -1305,10 +1319,14 @@ export function QeshawyPricing({
         >
           <div className="max-w-2xl">
             <h3 className="text-base font-bold text-[#F8FAFC] sm:text-lg">
-              هل تحتاج تدريب فريق تسويق، بناء PMO، أو استشارة 1:1؟
+              {isEn
+                ? 'Need marketing team training, PMO governance, or 1:1 mentorship?'
+                : 'هل تحتاج تدريب فريق تسويق، بناء PMO، أو استشارة 1:1؟'}
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-slate-300 sm:text-sm">
-              برامج مخصصة للشركات ورواد الأعمال في القاهرة، الرياض، ودبي.
+              {isEn
+                ? 'Custom corporate and executive programs across Cairo, Riyadh & Dubai.'
+                : 'برامج مخصصة للشركات ورواد الأعمال في القاهرة، الرياض، ودبي.'}
             </p>
           </div>
 
@@ -1320,7 +1338,7 @@ export function QeshawyPricing({
             className="inline-flex h-12 shrink-0 items-center justify-center gap-2.5 rounded-full border border-[#10B981]/45 bg-[#10B981]/18 px-6 text-sm font-bold text-[#ECFDF5] transition-all duration-200 hover:border-[#10B981] hover:bg-[#10B981] hover:text-[#041310] whitespace-nowrap"
           >
             <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>تواصل عبر واتساب</span>
+            <span>{isEn ? 'Contact via WhatsApp' : 'تواصل عبر واتساب'}</span>
           </a>
         </motion.div>
       </div>

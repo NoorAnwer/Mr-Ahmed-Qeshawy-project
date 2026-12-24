@@ -27,6 +27,7 @@ import {
   normalizeWebsitePalette,
   type WebsitePaletteConfig,
 } from './siteThemePalette';
+import type { VideoThumbnailMode, VideoThumbnailPosition } from './videoThumbnail';
 import {
   DEFAULT_PAID_COURSES,
   DEFAULT_REELS,
@@ -51,6 +52,21 @@ import {
   sanitizePricingConfig,
   type PricingConfig,
 } from '../types/pricing';
+import {
+  DEFAULT_LIVE_COUNTER_CONFIG,
+  sanitizeLiveCounterConfig,
+  type LiveCounterConfig,
+} from './liveCounter';
+import {
+  DEFAULT_SITE_COPY_OVERRIDES,
+  DEFAULT_SITE_TYPOGRAPHY,
+  sanitizeCustomSections,
+  sanitizeSiteCopyOverrides,
+  sanitizeSiteTypography,
+  type CustomSiteSection,
+  type SiteCopyOverrides,
+  type SiteTypographyConfig,
+} from './siteStudio';
 
 export type SiteSectionId =
   | 'general'
@@ -94,6 +110,8 @@ export interface VideoLessonItem {
   sourceType?: VideoSourceType;
   linkedCourseId?: string;
   paymentUrl?: string;
+  thumbnailMode?: VideoThumbnailMode;
+  thumbnailPosition?: VideoThumbnailPosition;
 }
 
 export interface CaseStudyItem {
@@ -172,6 +190,10 @@ export interface GeneralSectionData {
   speaking: SpeakingItem[];
   timeline: TimelineItem[];
   sitePalette: WebsitePaletteConfig;
+  liveCounterConfig?: LiveCounterConfig;
+  typography?: SiteTypographyConfig;
+  customSections?: CustomSiteSection[];
+  copyOverrides?: SiteCopyOverrides;
 }
 
 export interface MediaSectionData {
@@ -316,6 +338,10 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     speaking: SPEAKING_HIGHLIGHTS.map((s) => ({ ...s })),
     timeline: CAREER_TIMELINE.map((t) => ({ ...t })),
     sitePalette: { ...DEFAULT_WEBSITE_PALETTE },
+    liveCounterConfig: { ...DEFAULT_LIVE_COUNTER_CONFIG },
+    typography: { ...DEFAULT_SITE_TYPOGRAPHY },
+    customSections: [],
+    copyOverrides: { ...DEFAULT_SITE_COPY_OVERRIDES },
   },
   media: {
     heroStudio: HERO_PORTRAIT_URL,
@@ -526,6 +552,16 @@ export function mergeSiteSection<K extends SiteSectionId>(
         sitePalette: isLegacyQeshawyDefault
           ? { ...DEFAULT_WEBSITE_PALETTE }
           : normalizeWebsitePalette(rawPalette ?? base.general.sitePalette),
+        liveCounterConfig: sanitizeLiveCounterConfig(
+          g.liveCounterConfig ?? base.general.liveCounterConfig
+        ),
+        typography: sanitizeSiteTypography(g.typography ?? base.general.typography),
+        customSections: sanitizeCustomSections(
+          g.customSections ?? base.general.customSections ?? []
+        ),
+        copyOverrides: sanitizeSiteCopyOverrides(
+          g.copyOverrides ?? base.general.copyOverrides ?? {}
+        ),
       },
     };
   }

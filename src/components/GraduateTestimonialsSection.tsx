@@ -24,6 +24,7 @@ import {
 } from '../lib/graduateTestimonials';
 import { trackEvent } from '../lib/tracking';
 import { BlurFadeIn } from './MotionPrimitives';
+import { CoursesRiseUp } from './CoursesMotionPrimitives';
 import { GraduateVideoReviewModal } from './GraduateVideoReviewModal';
 
 const AVATAR_TONES: Record<GraduateTestimonial['accent'], string> = {
@@ -241,7 +242,7 @@ export function GraduateTestimonialsSection() {
             <div
               role="tablist"
               aria-label="تصفية شهادات الخريجين حسب المدينة"
-              className="inline-flex flex-wrap items-center gap-1 self-start rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 lg:self-auto"
+              className="qeshawy-liquid-glass inline-flex flex-wrap items-center gap-1 self-start rounded-2xl p-1.5 lg:self-auto"
             >
               {GRADUATE_CITY_FILTERS.map((city) => {
                 const isActive = activeCity === city.id;
@@ -292,7 +293,7 @@ export function GraduateTestimonialsSection() {
           {/* Filterable Student Rating Breakdown & Video Review Filter Widget */}
           <div
             data-testid="rating-breakdown-widget"
-            className="mt-8 grid grid-cols-1 gap-6 rounded-[24px] border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5 sm:p-6 lg:grid-cols-12"
+            className="qeshawy-liquid-glass mt-8 grid grid-cols-1 gap-6 rounded-[24px] p-5 sm:p-6 lg:grid-cols-12"
           >
             {/* Overall Score Block */}
             <div className="flex flex-col justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5 lg:col-span-4 lg:border-b-0 lg:border-l lg:border-slate-100 lg:dark:border-slate-800 lg:pb-0 lg:pl-6">
@@ -518,10 +519,10 @@ export function GraduateTestimonialsSection() {
                         handleSelectGraduate(grad);
                       }
                     }}
-                    className={`hero-card-lift group flex h-full flex-col justify-between rounded-2xl border p-6 text-right cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#029CE2] ${
+                    className={`qeshawy-liquid-glass hero-card-lift group flex h-full flex-col justify-between rounded-2xl border p-6 text-right cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#029CE2] ${
                       isSelected
-                        ? 'border-[#029CE2] bg-white dark:bg-slate-900 shadow-md'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80'
+                        ? 'border-[#029CE2] shadow-md'
+                        : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
                     <div className="w-full">
@@ -637,7 +638,7 @@ export function GraduateTestimonialsSection() {
                     duration: prefersReducedMotion ? 0 : 0.26,
                     ease: [0.16, 1, 0.3, 1],
                   }}
-                  className="mt-6 rounded-[24px] border border-slate-200 dark:border-slate-800 bg-[#0F172A] p-6 text-white sm:p-8"
+                  className="qeshawy-liquid-glass-dark hero-card-lift mt-6 rounded-[24px] p-6 text-white sm:p-8"
                 >
                   <div className="flex flex-col justify-between gap-4 border-b border-white/10 pb-5 lg:flex-row lg:items-center">
                     <div>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Building2,
   Compass,
   MapPin,
@@ -15,6 +16,10 @@ import { CertificateVerificationModal } from '../components/CertificateVerificat
 import { SiteFooter } from '../components/SiteFooter';
 import AnimatedGradient from '../components/ui/AnimatedGradient';
 import { BlurFadeIn } from '../components/MotionPrimitives';
+import { useLanguage } from '../context/LanguageContext';
+import { useSiteContent } from '../context/SiteContentContext';
+import { getCustomSectionsForSlot } from '../lib/siteStudio';
+import { CustomStudioSectionRenderer } from '../components/CustomStudioSectionRenderer';
 import { trackEvent } from '../lib/tracking';
 import type { AudienceSegment, AudienceSegmentId } from '../lib/data';
 import type { CheckoutPlan, CurrencyCode } from '../lib/pricing';
@@ -35,28 +40,37 @@ export interface ProfilePageProps {
 
 const ADVISORY_PILLARS = [
   {
-    title: 'تأسيس مكاتب إدارة المشاريع التسويقية (PMO)',
+    titleAr: 'تأسيس مكاتب إدارة المشاريع التسويقية (PMO)',
+    titleEn: 'Marketing Project Management Office (PMO) Setup',
     serviceName: 'تأسيس PMO',
-    description:
+    descriptionAr:
       'بناء حوكمة تنفيذية ومؤشرات أداء واضحة تربط فرق التسويق والمبيعات بأهداف الإيرادات الفعلية بدون هدر للميزانيات.',
+    descriptionEn:
+      'Establish executive governance and measurable KPI dashboards aligning marketing and sales teams directly with revenue without wasted budget.',
     icon: Building2,
     accent: 'text-[#10B981]',
     bg: 'bg-[#10B981]/10 border-[#10B981]/25',
   },
   {
-    title: 'تدقيق الحملات وهيكلة النمو للشركات',
+    titleAr: 'تدقيق الحملات وهيكلة النمو للشركات',
+    titleEn: 'Corporate Campaign Audit & Growth Architecture',
     serviceName: 'تدقيق تسويقي',
-    description:
+    descriptionAr:
       'مراجعة شاملة لقنوات الاستحواذ والإسناد (Attribution) وتكاليف CAC لاكتشاف نقاط النزيف ورفع العائد خلال 30 يوماً.',
+    descriptionEn:
+      'End-to-end audit of acquisition channels, Attribution signals, and CAC leaks to recover profitability within 30 days.',
     icon: Target,
     accent: 'text-[#0EA5E9]',
     bg: 'bg-[#0EA5E9]/10 border-[#0EA5E9]/25',
   },
   {
-    title: 'الإرشاد التنفيذي لقادة التسويق والمؤسسين',
+    titleAr: 'الإرشاد التنفيذي لقادة التسويق والمؤسسين',
+    titleEn: 'Executive Mentorship for Founders & Marketing Leads',
     serviceName: 'إرشاد تنفيذي',
-    description:
+    descriptionAr:
       'جلسات توجيه فردية أسبوعية لمديري التسويق ورواد الأعمال في القاهرة والرياض ودبي لبناء قرارات توسع مبنية على البيانات.',
+    descriptionEn:
+      'Weekly 1:1 advisory sessions for founders and marketing leaders in Cairo, Riyadh & Dubai focused on data-backed scaling.',
     icon: Compass,
     accent: 'text-[#029CE2]',
     bg: 'bg-[#029CE2]/10 border-[#029CE2]/25',
@@ -64,10 +78,7 @@ const ADVISORY_PILLARS = [
 ];
 
 /**
- * Page 1 (/) — Profile & Authority for Eng. Ahmed Omar El-Qeshawy.
- * Strictly focused on credibility, credentials, verified case studies, media highlights,
- * advisory services, and a clear bridge CTA into /courses.
- * Contains NO full pricing table, NO 107-lesson syllabus, and NO Admin links.
+ * Page 2 (/about) — Profile & Authority for Eng. Ahmed Omar El-Qeshawy.
  */
 export function ProfilePage({
   currency,
@@ -81,10 +92,13 @@ export function ProfilePage({
   onOpenLogin,
   onNavigate,
 }: ProfilePageProps) {
+  const { isEn } = useLanguage();
+  const { content } = useSiteContent();
+  const DirectionalArrow = isEn ? ArrowRight : ArrowLeft;
   const [verifyCertModalOpen, setVerifyCertModalOpen] = useState(false);
 
   return (
-    <main id="top" data-testid="profile-page" className="pt-16">
+    <main id="top" data-testid="profile-page" className="pt-20 sm:pt-24">
       {/* Section 1: Eng. Ahmed Qeshawy Editorial Hero, Authority Positioning & Credibility KPIs */}
       <div id="qeshawy-main-content">
         <HeroAndKpi
@@ -104,7 +118,7 @@ export function ProfilePage({
       </div>
 
       {/* Post-Hero Surface backed by WebGL2 AnimatedGradient */}
-      <div className="qeshawy-post-hero-surface relative isolate">
+      <div className="qeshawy-post-hero-surface relative z-20 isolate">
         <div
           aria-hidden="true"
           className="pointer-events-none sticky top-0 z-0 h-screen -mb-[100vh] w-full overflow-hidden"
@@ -137,10 +151,37 @@ export function ProfilePage({
           <div className="absolute inset-0 bg-[#F8FAFC]/45 dark:bg-[#090F1D]/55" />
         </div>
 
+        {/* Custom Studio Sections — After Hero */}
+        <CustomStudioSectionRenderer
+          sections={getCustomSectionsForSlot(
+            content.general.customSections,
+            'about',
+            'after-hero'
+          )}
+          onNavigate={onNavigate}
+        />
+
         {/* Section 3 & 4: Case Studies, Executive Voices, Credentials, 2010–2026 Timeline & Media */}
         <ProofAndTimeline
           onOpenCheckout={onOpenCheckout}
           onOpenVerifyCertificate={() => setVerifyCertModalOpen(true)}
+        />
+
+        {/* Custom Studio Sections — Middle Slots */}
+        <CustomStudioSectionRenderer
+          sections={[
+            ...getCustomSectionsForSlot(
+              content.general.customSections,
+              'about',
+              'after-courses'
+            ),
+            ...getCustomSectionsForSlot(
+              content.general.customSections,
+              'about',
+              'before-pricing'
+            ),
+          ]}
+          onNavigate={onNavigate}
         />
 
         {/* Verified Student Reviews Carousel */}
@@ -157,15 +198,22 @@ export function ProfilePage({
                 <div className="max-w-2xl">
                   <p className="inline-flex items-center gap-2 text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8]">
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>الاستشارات والتوجيه التنفيذي · القاهرة • الرياض • دبي</span>
+                    <span>
+                      {isEn
+                        ? 'Executive Consulting & Mentorship · Cairo • Riyadh • Dubai'
+                        : 'الاستشارات والتوجيه التنفيذي · القاهرة • الرياض • دبي'}
+                    </span>
                   </p>
                   <h2 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] sm:text-3xl">
-                    شراكة تنفيذية للشركات وفرق النمو الطموحة
+                    {isEn
+                      ? 'Execution Partnership for Ambitious Companies & Growth Teams'
+                      : 'شراكة تنفيذية للشركات وفرق النمو الطموحة'}
                   </h2>
                 </div>
                 <p className="max-w-md text-sm leading-relaxed text-[#475569] dark:text-slate-300">
-                  أعمل بشكل مباشر مع المؤسسين ومديري التسويق لبناء أنظمة نمو قابلة
-                  للقياس والتكرار بدون الاعتماد على التخمين أو التقارير الشكلية.
+                  {isEn
+                    ? 'Working directly with founders and marketing directors to architect repeatable, measurable growth systems without guesswork.'
+                    : 'أعمل بشكل مباشر مع المؤسسين ومديري التسويق لبناء أنظمة نمو قابلة للقياس والتكرار بدون الاعتماد على التخمين أو التقارير الشكلية.'}
                 </p>
               </div>
             </BlurFadeIn>
@@ -183,10 +231,10 @@ export function ProfilePage({
                           <Icon className="h-5 w-5" aria-hidden="true" />
                         </div>
                         <h3 className="mt-5 text-lg font-bold leading-snug text-[#0F172A] dark:text-[#F8FAFC]">
-                          {pillar.title}
+                          {isEn ? pillar.titleEn : pillar.titleAr}
                         </h3>
                         <p className="mt-3 text-sm leading-relaxed text-[#475569] dark:text-slate-300">
-                          {pillar.description}
+                          {isEn ? pillar.descriptionEn : pillar.descriptionAr}
                         </p>
                       </div>
                       <button
@@ -194,8 +242,10 @@ export function ProfilePage({
                         onClick={() => onOpenConsult(pillar.serviceName)}
                         className="mt-6 inline-flex items-center gap-2 self-start rounded-full border border-slate-300/80 bg-white px-4 py-2 text-xs font-bold text-[#0F172A] transition-colors hover:border-[#10B981] hover:bg-[#10B981] hover:text-[#0F172A] dark:border-slate-700 dark:bg-slate-900 dark:text-[#F8FAFC] cursor-pointer"
                       >
-                        <span>احجز جلسة تشخيصية</span>
-                        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>
+                          {isEn ? 'Book Diagnostic Session' : 'احجز جلسة تشخيصية'}
+                        </span>
+                        <DirectionalArrow className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     </article>
                   </BlurFadeIn>
@@ -205,7 +255,7 @@ export function ProfilePage({
           </div>
         </section>
 
-        {/* Section 5: Bridge CTA to Page 2 (/courses) */}
+        {/* Section 5: Bridge CTA to Courses Hub (/) */}
         <section
           data-testid="profile-to-courses-bridge"
           className="relative z-10 bg-[#F8FAFC] py-16 lg:py-24 dark:bg-[#090F1D]"
@@ -226,15 +276,21 @@ export function ProfilePage({
                 <div className="max-w-2xl">
                   <p className="inline-flex items-center gap-2 text-xs font-semibold text-[#10B981]">
                     <Sparkles className="h-4 w-4" aria-hidden="true" />
-                    <span>مختبر النمو الحديث · البرامج التطبيقية ودبلومة المسوق الذكي</span>
+                    <span>
+                      {isEn
+                        ? 'Modern Growth Lab · Applied Tracks & Smart Marketer Diploma'
+                        : 'مختبر النمو الحديث · البرامج التطبيقية ودبلومة المسوق الذكي'}
+                    </span>
                   </p>
                   <h2 className="mt-3 text-3xl font-bold leading-tight text-[#F8FAFC] sm:text-4xl">
-                    جاهز تطبق المنهج عملياً بالأدوات والتكليفات؟
+                    {isEn
+                      ? 'Ready to apply the methodology with real tools & graded tasks?'
+                      : 'جاهز تطبق المنهج عملياً بالأدوات والتكليفات؟'}
                   </h2>
                   <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
-                    انتقل إلى مركز الكورسات والدبلومة لاستعراض المنهج الكامل، الأدوات
-                    التفاعلية (حاسبة ROAS وCAC)، التكليفات المقيّمة، وحالات العمل الحقيقية
-                    مع مقارنة باقات الاشتراك.
+                    {isEn
+                      ? 'Jump to the Courses Hub to explore the complete syllabus, interactive ROAS/CAC calculators, rubric-graded tasks, real business cases, and flexible pricing plans.'
+                      : 'انتقل إلى مركز الكورسات والدبلومة لاستعراض المنهج الكامل، الأدوات التفاعلية (حاسبة ROAS وCAC)، التكليفات المقيّمة، وحالات العمل الحقيقية مع مقارنة باقات الاشتراك.'}
                   </p>
 
                   <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium text-slate-300">
@@ -243,19 +299,23 @@ export function ProfilePage({
                       <span dir="ltr" className="font-mono-num">
                         10
                       </span>{' '}
-                      أجزاء و{' '}
+                      {isEn ? 'modules &' : 'أجزاء و'}{' '}
                       <span dir="ltr" className="font-mono-num">
                         107
                       </span>{' '}
-                      دروس تطبيقية
+                      {isEn ? 'applied lessons' : 'دروس تطبيقية'}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <ShieldCheck className="h-4 w-4 text-[#0EA5E9]" aria-hidden="true" />
-                      حاسبات وشيتات تنفيذ جاهزة
+                      {isEn
+                        ? 'Ready calculators & execution sheets'
+                        : 'حاسبات وشيتات تنفيذ جاهزة'}
                     </span>
                     <span className="inline-flex items-center gap-1.5">
                       <ShieldCheck className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
-                      دفع مرة واحدة أو تقسيط 3 دفعات
+                      {isEn
+                        ? 'One-time or 3 monthly installments'
+                        : 'دفع مرة واحدة أو تقسيط 3 دفعات'}
                     </span>
                   </div>
                 </div>
@@ -273,8 +333,12 @@ export function ProfilePage({
                     }}
                     className="inline-flex items-center justify-center gap-2.5 whitespace-nowrap rounded-full bg-gradient-to-l from-[#10B981] to-[#0EA5E9] px-7 py-3.5 text-sm font-bold text-[#0F172A] shadow-[0_12px_28px_-10px_rgba(16,185,129,0.55)] transition-all hover:brightness-110 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
                   >
-                    <span>استكشف الكورسات ودبلومة المسوق الذكي</span>
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {isEn
+                        ? 'Explore Courses & Smart Marketer Diploma'
+                        : 'استكشف الكورسات ودبلومة المسوق الذكي'}
+                    </span>
+                    <DirectionalArrow className="h-4 w-4" aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -287,13 +351,23 @@ export function ProfilePage({
                     }}
                     className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full border border-[#F8FAFC]/20 bg-[#F8FAFC]/[0.06] px-6 py-3 text-sm font-semibold text-[#F8FAFC] transition-colors hover:border-[#10B981]/60 hover:bg-[#10B981]/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
                   >
-                    <span>عرض الباقات والأسعار</span>
+                    <span>{isEn ? 'View Plans & Pricing' : 'عرض الباقات والأسعار'}</span>
                   </button>
                 </div>
               </div>
             </div>
           </div>
         </section>
+
+        {/* Custom Studio Sections — Before Footer */}
+        <CustomStudioSectionRenderer
+          sections={getCustomSectionsForSlot(
+            content.general.customSections,
+            'about',
+            'before-footer'
+          )}
+          onNavigate={onNavigate}
+        />
 
         {/* Shared Public Footer (NO Admin links) */}
         <SiteFooter

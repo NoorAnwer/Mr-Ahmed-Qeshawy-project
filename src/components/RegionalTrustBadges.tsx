@@ -85,18 +85,21 @@ export function RegionalTrustBadges() {
     trackEvent('ViewContent', { trust_city_filter: city });
   };
 
+  const handleCitySelectRef = React.useRef(handleCitySelect);
+  handleCitySelectRef.current = handleCitySelect;
+
   useEffect(() => {
     const onSelectCityEvent = (event: Event) => {
       const detail = (event as CustomEvent<TrustCityFilter>).detail;
       if (detail === 'all' || detail === 'cairo' || detail === 'riyadh' || detail === 'dubai') {
-        handleCitySelect(detail);
+        handleCitySelectRef.current(detail);
       }
     };
     window.addEventListener('qeshawy:select-trust-city', onSelectCityEvent);
     return () => {
       window.removeEventListener('qeshawy:select-trust-city', onSelectCityEvent);
     };
-  });
+  }, []);
 
   const handleBadgeClick = (badge: RegionalTrustBadge) => {
     setSelectedBadgeId(badge.id);
@@ -108,23 +111,23 @@ export function RegionalTrustBadges() {
   return (
     <div
       id="trust-badges"
-      className="mt-14 rounded-[24px] border border-slate-200 bg-[#F8FAFC] p-6 sm:p-8"
+      className="qeshawy-liquid-glass mt-14 rounded-[24px] p-6 sm:p-8"
       aria-labelledby="trust-badges-heading"
     >
       {/* Header + City Filter Tabs */}
       <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-2xl">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#059669]">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#059669] dark:text-[#10B981]">
             <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
             <span>أوسمة الثقة والاعتمادات الإقليمية · القاهرة · الرياض · دبي</span>
           </div>
           <h3
             id="trust-badges-heading"
-            className="mt-2 text-xl font-bold tracking-tight text-[#0F172A] sm:text-2xl"
+            className="mt-2 text-xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] sm:text-2xl"
           >
             اعتمادات موثّقة تعزز ثقة العملاء في ثلاث أسواق رئيسية
           </h3>
-          <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">
+          <p className="mt-1.5 text-sm leading-relaxed text-[#475569] dark:text-slate-300">
             اختر السوق أو اضغط على أي وسام للاطلاع على الضمان التنفيذي ومؤشر الأثر المرتبط به.
           </p>
         </div>
@@ -201,7 +204,7 @@ export function RegionalTrustBadges() {
               onClick={() => handleBadgeClick(badge)}
               initial={prefersReducedMotion ? false : { opacity: 0, y: 18, scale: 0.96 }}
               whileInView={{ opacity: 1, y: 0, scale: 1 }}
-              viewport={{ once: true, amount: 0.1 }}
+              viewport={{ once: true, amount: 'some' }}
               whileHover={
                 prefersReducedMotion
                   ? undefined
@@ -217,10 +220,10 @@ export function RegionalTrustBadges() {
                 delay: prefersReducedMotion ? 0 : idx * 0.06,
                 ease: [0.16, 1, 0.3, 1],
               }}
-              className={`group relative flex h-full flex-col justify-between rounded-2xl border p-4 text-right transition-shadow duration-300 cursor-pointer hover:z-10 hover:shadow-[0_18px_36px_-16px_rgba(15,23,42,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] ${
+              className={`qeshawy-liquid-glass hero-card-lift group relative flex h-full flex-col justify-between rounded-2xl border p-4 text-right transition-shadow duration-300 cursor-pointer hover:z-10 hover:shadow-[0_18px_36px_-16px_rgba(15,23,42,0.18)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] ${
                 isSelected
                   ? `${styles.activeRing} shadow-sm`
-                  : 'border-slate-200 bg-white hover:border-[#10B981]/60'
+                  : 'border-slate-200 hover:border-[#10B981]/60 dark:border-slate-800'
               }`}
             >
               <div className="flex w-full items-start justify-between gap-3">
@@ -254,7 +257,7 @@ export function RegionalTrustBadges() {
                     {badge.code}
                   </span>
                 </div>
-                <h4 className="mt-1 text-sm font-bold leading-snug text-[#0F172A]">
+                <h4 className="mt-1 text-sm font-bold leading-snug text-[#0F172A] dark:text-[#F8FAFC]">
                   {badge.title}
                 </h4>
               </div>
@@ -288,7 +291,7 @@ export function RegionalTrustBadges() {
           animate={{ opacity: 1, y: 0 }}
           exit={prefersReducedMotion ? undefined : { opacity: 0, y: -6 }}
           transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
-          className="mt-5 flex flex-col justify-between gap-5 rounded-2xl border border-slate-200 bg-[#0F172A] p-5 text-white lg:flex-row lg:items-center lg:p-6"
+          className="qeshawy-liquid-glass-dark hero-card-lift mt-5 flex flex-col justify-between gap-5 rounded-2xl p-5 text-white lg:flex-row lg:items-center lg:p-6"
         >
           <div className="flex items-start gap-4 max-w-3xl">
             <span

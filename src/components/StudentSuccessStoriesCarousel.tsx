@@ -20,6 +20,10 @@ import {
   type StudentSuccessStory,
   type SuccessStoryTrack,
 } from '../lib/studentSuccessStories';
+import {
+  CoursesHoverScrollStage,
+  CoursesRiseUp,
+} from './CoursesMotionPrimitives';
 
 const AUTO_ADVANCE_MS = 7000;
 
@@ -227,25 +231,27 @@ export function StudentSuccessStoriesCarousel() {
         </div>
 
         {/* Gradient-Border Highlighted Cards Grid */}
-        <div
-          data-testid="success-stories-grid"
-          className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
-        >
-          {visibleStories.map((story, idx) => {
-            const isSpotlight = idx === 0;
-            return (
-              <div
-                key={story.id}
-                data-testid={`success-story-card-${story.id}`}
-                className="group relative rounded-[26px] p-[1.5px] transition-transform duration-300 hover:-translate-y-1"
-                style={{
-                  background: GRADIENT_BORDER_MAP[story.gradientTone],
-                  boxShadow: isSpotlight
-                    ? '0 22px 46px -22px rgba(2, 156, 226, 0.42)'
-                    : '0 14px 32px -24px rgba(15, 23, 42, 0.25)',
-                }}
-              >
-                <article className="flex h-full flex-col justify-between rounded-[24.5px] bg-white/95 p-6 backdrop-blur-xl dark:bg-[#0F172A]/95">
+        <CoursesRiseUp delay={0.05}>
+          <CoursesHoverScrollStage parallaxRange={[12, -10]}>
+            <div
+              data-testid="success-stories-grid"
+              className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+            >
+              {visibleStories.map((story, idx) => {
+                const isSpotlight = idx === 0;
+                return (
+                  <div
+                    key={story.id}
+                    data-testid={`success-story-card-${story.id}`}
+                    className="hero-card-lift group relative rounded-[26px] p-[1.5px] transition-transform duration-300 hover:-translate-y-1"
+                    style={{
+                      background: GRADIENT_BORDER_MAP[story.gradientTone],
+                      boxShadow: isSpotlight
+                        ? '0 22px 46px -22px rgba(2, 156, 226, 0.42)'
+                        : '0 14px 32px -24px rgba(15, 23, 42, 0.25)',
+                    }}
+                  >
+                    <article className="qeshawy-liquid-glass flex h-full flex-col justify-between rounded-[24.5px] p-6">
                   <div>
                     {/* Top Meta Line: Track + Verified Quote Status */}
                     <div className="flex items-center justify-between gap-2 text-xs">
@@ -341,10 +347,12 @@ export function StudentSuccessStoriesCarousel() {
                     </div>
                   </div>
                 </article>
-              </div>
-            );
-          })}
-        </div>
+                  </div>
+                );
+              })}
+            </div>
+          </CoursesHoverScrollStage>
+        </CoursesRiseUp>
 
         {/* Pagination Bar */}
         {total > 1 && (

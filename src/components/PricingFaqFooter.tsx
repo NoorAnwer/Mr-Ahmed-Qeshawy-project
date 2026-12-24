@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUpLeft,
+  ArrowUpRight,
   MessageCircle,
   Mail,
   Phone,
@@ -14,6 +16,8 @@ import {
   isValidEmail,
 } from '../lib/pricing';
 import { useSiteContent } from '../context/SiteContentContext';
+import { useLanguage } from '../context/LanguageContext';
+import { translateGlassPricingConfig } from '../lib/i18n';
 import { sanitizeUrl } from '../lib/siteContent';
 import {
   buildPlanSelectionAction,
@@ -28,6 +32,7 @@ import RidgelineDitherFooter, {
   RidgelineSocialIcon,
 } from './RidgelineDitherFooter';
 import { buildWhatsAppUrl, getStoredUtmParams, trackEvent } from '../lib/tracking';
+import { CoursesRiseUp } from './CoursesMotionPrimitives';
 
 interface PricingFaqFooterProps {
   currency: CurrencyCode;
@@ -64,8 +69,14 @@ export function PricingFaqFooter({
   hideFooter = false,
 }: PricingFaqFooterProps) {
   const { content } = useSiteContent();
+  const { lang, isEn } = useLanguage();
+  const DirectionalArrow = isEn ? ArrowRight : ArrowLeft;
+  const DirectionalUpArrow = isEn ? ArrowUpRight : ArrowUpLeft;
   const socialLinks = content.social.links;
-  const glassPricing = content.pricing.glassPricing;
+  const glassPricing = useMemo(
+    () => translateGlassPricingConfig(content.pricing.glassPricing, lang),
+    [content.pricing.glassPricing, lang]
+  );
 
   const [clocks, setClocks] = useState(getCityTimes);
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -155,74 +166,93 @@ export function PricingFaqFooter({
       {/* DARK FINAL CTA BAND WITH ROTATING BADGE */}
       <section className="relative z-10 bg-[#F8FAFC] pb-20 pt-2 lg:pb-24 dark:bg-[#090F1D]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="dark-grid-surface relative overflow-hidden rounded-[32px] border border-slate-800 px-6 py-12 sm:px-12 sm:py-16">
-            <div className="flex flex-col items-start justify-between gap-10 lg:flex-row lg:items-center">
-              <div className="max-w-2xl">
-                <p className="text-xs font-semibold text-[#10B981]">
-                  مع القيشاوي… التسويق أسهل لما تمشيه صح
-                </p>
-                <h2 className="mt-3 text-3xl font-bold leading-tight text-white sm:text-4xl">
-                  جاهز تبدأ تنفيذ صح بأرقام حقيقية؟
-                </h2>
-                <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
-                  انضم إلى أكثر من 500 متدرب ورائد أعمال في القاهرة والرياض ودبي، واحصل
-                  على المنهج التطبيقي والأدوات الجاهزة والمهام المقيّمة الآن.
-                </p>
+          <CoursesRiseUp>
+            <div className="dark-grid-surface qeshawy-liquid-glass-dark hero-card-lift relative overflow-hidden rounded-[32px] border border-slate-800 px-6 py-12 sm:px-12 sm:py-16">
+              <div className="flex flex-col items-start justify-between gap-10 lg:flex-row lg:items-center">
+                <div className="max-w-2xl">
+                  <p className="text-xs font-semibold text-[#10B981]">
+                    {isEn
+                      ? 'With Qeshawy… Marketing gets simpler when done right'
+                      : 'مع القيشاوي… التسويق أسهل لما تمشيه صح'}
+                  </p>
+                  <h2 className="mt-3 text-3xl font-bold leading-tight text-white sm:text-4xl">
+                    {isEn
+                      ? 'Ready to execute with real numbers & proven frameworks?'
+                      : 'جاهز تبدأ تنفيذ صح بأرقام حقيقية؟'}
+                  </h2>
+                  <p className="mt-4 text-sm leading-relaxed text-slate-300 sm:text-base">
+                    {isEn
+                      ? 'Join 500+ marketers and founders across Cairo, Riyadh & Dubai with the applied curriculum, ready operating sheets, and rubric-graded deliverables.'
+                      : 'انضم إلى أكثر من 500 متدرب ورائد أعمال في القاهرة والرياض ودبي، واحصل على المنهج التطبيقي والأدوات الجاهزة والمهام المقيّمة الآن.'}
+                  </p>
 
-                <div className="mt-7 flex flex-wrap items-center gap-3.5">
-                  <button
-                    type="button"
-                    onClick={() => onOpenCheckout('advanced-cohort')}
-                    className="inline-flex items-center gap-2 rounded-full bg-[#10B981] px-6 py-3.5 text-sm font-bold text-[#0F172A] transition-colors hover:bg-[#34D399] cursor-pointer"
-                  >
-                    <span>احجز مقعدك في الدفعة التطبيقية</span>
-                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenConsult('تأسيس PMO')}
-                    className="inline-flex items-center gap-2 rounded-full border border-slate-600 bg-slate-900/60 px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:border-slate-400 hover:bg-slate-800 cursor-pointer"
-                  >
-                    <span>احجز استشارة للشركات (PMO)</span>
-                  </button>
+                  <div className="mt-7 flex flex-wrap items-center gap-3.5">
+                    <button
+                      type="button"
+                      onClick={() => onOpenCheckout('advanced-cohort')}
+                      className="inline-flex items-center gap-2 rounded-full bg-[#10B981] px-6 py-3.5 text-sm font-bold text-[#0F172A] transition-colors hover:bg-[#34D399] cursor-pointer"
+                    >
+                      <span>
+                        {isEn
+                          ? 'Reserve Your Applied Cohort Seat'
+                          : 'احجز مقعدك في الدفعة التطبيقية'}
+                      </span>
+                      <DirectionalArrow className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenConsult(isEn ? 'Corporate PMO Setup' : 'تأسيس PMO')
+                      }
+                      className="inline-flex items-center gap-2 rounded-full border border-slate-600 bg-slate-900/60 px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:border-slate-400 hover:bg-slate-800 cursor-pointer"
+                    >
+                      <span>
+                        {isEn
+                          ? 'Book Corporate PMO Consultation'
+                          : 'احجز استشارة للشركات (PMO)'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              {/* Rotating Circular Emerald Badge */}
-              <button
-                type="button"
-                onClick={() => onOpenCheckout('advanced-cohort')}
-                aria-label="احجز مقعدك وابدأ الآن"
-                className="group relative flex h-36 w-36 shrink-0 items-center justify-center rounded-full bg-[#10B981]/10 transition-transform hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
-              >
-                <svg
-                  viewBox="0 0 140 140"
-                  className="animate-spin-slow h-full w-full"
-                  aria-hidden="true"
+                {/* Rotating Circular Emerald Badge */}
+                <button
+                  type="button"
+                  onClick={() => onOpenCheckout('advanced-cohort')}
+                  aria-label={isEn ? 'Reserve your seat and start now' : 'احجز مقعدك وابدأ الآن'}
+                  className="group relative flex h-36 w-36 shrink-0 items-center justify-center rounded-full bg-[#10B981]/10 transition-transform hover:scale-105 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
                 >
-                  <defs>
-                    <path
-                      id="qeshawyBadgeCircle"
-                      d="M 70, 70 m -52, 0 a 52,52 0 1,1 104,0 a 52,52 0 1,1 -104,0"
-                    />
-                  </defs>
-                  <text
-                    fill="#10B981"
-                    fontSize="11.5"
-                    fontWeight="600"
-                    letterSpacing="2"
+                  <svg
+                    viewBox="0 0 140 140"
+                    className="animate-spin-slow h-full w-full"
+                    aria-hidden="true"
                   >
-                    <textPath href="#qeshawyBadgeCircle" startOffset="0%">
-                      احجز مقعدك • ابدأ الآن • احجز مقعدك • ابدأ الآن •
-                    </textPath>
-                  </text>
-                </svg>
-                <span className="absolute flex h-14 w-14 items-center justify-center rounded-full bg-[#10B981] text-[#0F172A] shadow-md transition-transform group-hover:scale-110">
-                  <ArrowUpLeft className="h-6 w-6" aria-hidden="true" />
-                </span>
-              </button>
+                    <defs>
+                      <path
+                        id="qeshawyBadgeCircle"
+                        d="M 70, 70 m -52, 0 a 52,52 0 1,1 104,0 a 52,52 0 1,1 -104,0"
+                      />
+                    </defs>
+                    <text
+                      fill="#10B981"
+                      fontSize="11.5"
+                      fontWeight="600"
+                      letterSpacing="2"
+                    >
+                      <textPath href="#qeshawyBadgeCircle" startOffset="0%">
+                        {isEn
+                          ? 'RESERVE SEAT • START NOW • RESERVE SEAT • START NOW •'
+                          : 'احجز مقعدك • ابدأ الآن • احجز مقعدك • ابدأ الآن •'}
+                      </textPath>
+                    </text>
+                  </svg>
+                  <span className="absolute flex h-14 w-14 items-center justify-center rounded-full bg-[#10B981] text-[#0F172A] shadow-md transition-transform group-hover:scale-110">
+                    <DirectionalUpArrow className="h-6 w-6" aria-hidden="true" />
+                  </span>
+                </button>
+              </div>
             </div>
-          </div>
+          </CoursesRiseUp>
         </div>
       </section>
 

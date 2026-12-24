@@ -1,13 +1,13 @@
 {
   "totals": {
-    "google_ads": 27,
+    "google_ads": 57,
     "seo": 1,
-    "affiliate": 27,
+    "affiliate": 57,
     "social": 0,
-    "direct": 37
+    "direct": 78
   },
   "marketerClicks": {
-    "test_partner": 27
+    "test_partner": 57
   },
   "daily": {
     "2026-12-21": {
@@ -25,12 +25,19 @@
       "direct": 12
     },
     "2026-12-23": {
-      "google_ads": 7,
+      "google_ads": 10,
       "seo": 0,
-      "affiliate": 7,
+      "affiliate": 10,
       "social": 0,
-      "direct": 6
+      "direct": 13
+    },
+    "2026-12-24": {
+      "google_ads": 27,
+      "seo": 0,
+      "affiliate": 27,
+      "social": 0,
+      "direct": 34
     }
   },
-  "updatedAt": "2026-12-23T13:00:51.711Z"
+  "updatedAt": "2026-12-24T20:40:54.020Z"
 }

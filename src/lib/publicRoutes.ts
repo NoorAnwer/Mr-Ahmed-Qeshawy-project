@@ -6,11 +6,14 @@ export interface ParsedRouteTarget {
   hash: string | null;
 }
 
-export const PUBLIC_NAV_ITEMS: ReadonlyArray<{
+export interface PublicNavItem {
   path: PublicRoutePath;
   label: string;
   pageId: PublicPageId;
-}> = [
+  description?: string;
+}
+
+export const PUBLIC_NAV_ITEMS: ReadonlyArray<PublicNavItem> = [
   { path: '/', label: 'الكورسات والدبلومة', pageId: 'courses' },
   { path: '/about', label: 'عن م. أحمد القيشاوي', pageId: 'about' },
 ];

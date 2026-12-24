@@ -96,7 +96,7 @@ export function CountUpKPI({
           }
         }
       },
-      { threshold: 0.25, rootMargin: '0px 0px -30px 0px' }
+      { threshold: 0.2, rootMargin: '0px 0px -10px 0px' }
     );
 
     observer.observe(el);
@@ -231,6 +231,7 @@ interface SafeImageProps {
   alt: string;
   className?: string;
   fallbackTitle?: string;
+  style?: React.CSSProperties;
 }
 
 export function SafeImage({
@@ -238,6 +239,7 @@ export function SafeImage({
   alt,
   className = '',
   fallbackTitle,
+  style,
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -260,6 +262,7 @@ export function SafeImage({
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
+      style={style}
       className={className}
     />
   );

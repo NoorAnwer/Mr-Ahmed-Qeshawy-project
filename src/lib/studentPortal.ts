@@ -61,6 +61,14 @@ export interface LiveBroadcastItem {
   topicTagsAr: string[];
 }
 
+export interface UnlockedPaidOrderMeta {
+  orderId: string;
+  courseTitle: string;
+  planId?: 'starter-toolkit' | 'advanced-self' | 'advanced-cohort';
+  paidCourseId?: string;
+  unlockedAt: string;
+}
+
 export interface StudentPortalState {
   studentId: string;
   nameAr: string;
@@ -71,6 +79,8 @@ export interface StudentPortalState {
   enrolledCourses: EnrolledCourseProgress[];
   assignments: StudentAssignment[];
   issuedCertificates: Record<string, CertificateRecord>;
+  unlockedPaidCourseIds?: string[];
+  paidOrders?: UnlockedPaidOrderMeta[];
 }
 
 export interface CertificateEligibility {
@@ -85,6 +95,8 @@ export interface CertificateEligibility {
 }
 
 export const STUDENT_PORTAL_STORAGE_KEY = 'qeshawy_student_portal_v1';
+export const STUDENT_PORTAL_SYNC_EVENT = 'qeshawy-student-portal-updated';
+export const PENDING_GATEWAY_UNLOCK_KEY = 'qeshawy_pending_gateway_unlock_v1';
 export const LIVE_BROADCASTS_STORAGE_KEY = 'qeshawy_live_broadcasts_v1';
 export const LIVE_BROADCASTS_SYNC_EVENT = 'qeshawy-live-broadcasts-updated';
 
@@ -100,7 +112,7 @@ export const STUDENT_COURSE_CATALOG: StudentCourseCatalogItem[] = [
     priceUsd: 149,
     checkoutPlanId: 'advanced-self',
     recommendationReasonAr:
-      'البرنامج الأساسي الشامل لاحتراف Meta وTikTok وGoogle وSnapchat بمنهجية QESH.',
+      'البرنامج الأساسي الشامل لاحتراف Meta و TikTok و Google و Snapchat بمنهجية QESH.',
     outcomesAr: [
       'بناء خطة تسويق ومؤشرات KPIs كاملة',
       'إتقان Attribution وCAPI وقواعد التوسع',
@@ -170,7 +182,7 @@ export const DEFAULT_LIVE_BROADCASTS: LiveBroadcastItem[] = [
     channelLabelAr: 'بث مباشر داخل المنصة',
     isPlatformNative: true,
     status: 'live',
-    titleAr: 'ورشة تطبيقية مباشرة: تشريح حملات Meta وTikTok لمتاجر الربع الحالي',
+    titleAr: 'ورشة تطبيقية مباشرة: تشريح حملات Meta و TikTok لمتاجر الربع الحالي',
     subtitleAr:
       'جلسة تفاعلية حية مع م. أحمد عمر القيشاوي لمراجعة حسابات المتدربين والإجابة على أسئلة التكليفات.',
     hostNameAr: 'م. أحمد عمر القيشاوي',
@@ -278,7 +290,7 @@ export function createDefaultStudentPortalState(overrides?: {
       {
         id: 'asgn-gmm-2',
         courseId: 'growth-masterclass',
-        titleAr: 'مشروع التخرج: خطة إطلاق وتوسع على Meta وTikTok',
+        titleAr: 'مشروع التخرج: خطة إطلاق وتوسع على Meta و TikTok',
         deliverableHintAr: 'تقرير أداء كامل + قواعد الإيقاف والتوسع على 30 يوماً',
         dueLabelAr: 'مُعتمد · الدرجة 97/100',
         weightPct: 50,
@@ -580,10 +592,206 @@ export function loadStudentPortalState(): StudentPortalState {
   }
 }
 
-export function saveStudentPortalState(state: StudentPortalState): void {
+export type CheckoutPlanTargetId = 'starter-toolkit' | 'advanced-self' | 'advanced-cohort';
+
+export interface PendingGatewayUnlock {
+  courseId: string;
+  courseTitle: string;
+  linkedCheckoutPlanId: CheckoutPlanTargetId;
+  provider?: string;
+  initiatedAt: string;
+}
+
+/**
+ * Maps a checkout plan or paid course card ID to the corresponding unlocked
+ * student catalog course IDs so payment unlocks immediate course access.
+ */
+export function mapPaymentTargetToStudentCourseIds(target: {
+  planId?: CheckoutPlanTargetId;
+  paidCourseId?: string;
+  linkedCheckoutPlanId?: CheckoutPlanTargetId;
+}): string[] {
+  const paidId = target.paidCourseId?.trim();
+  if (paidId === 'paid-starter-toolkit') return ['starter-toolkit'];
+  if (paidId === 'paid-pmo-scale') return ['pmo-governance', 'growth-masterclass'];
+  if (paidId === 'paid-growth-cohort') return ['growth-masterclass', 'meta-attribution'];
+
+  const resolvedPlan = target.planId ?? target.linkedCheckoutPlanId;
+  if (resolvedPlan === 'starter-toolkit') return ['starter-toolkit'];
+  if (resolvedPlan === 'advanced-cohort') return ['growth-masterclass', 'meta-attribution'];
+  if (resolvedPlan === 'advanced-self') return ['growth-masterclass'];
+
+  return ['growth-masterclass'];
+}
+
+/**
+ * Checks whether a specific paid course or plan has already been unlocked via payment.
+ */
+export function isCourseUnlockedAfterPayment(
+  state: StudentPortalState,
+  target: {
+    paidCourseId?: string;
+    planId?: CheckoutPlanTargetId;
+  }
+): boolean {
+  const unlockedIds = state.unlockedPaidCourseIds ?? [];
+  const orders = state.paidOrders ?? [];
+  if (target.paidCourseId && unlockedIds.includes(target.paidCourseId)) {
+    return true;
+  }
+  if (target.planId && unlockedIds.includes(target.planId)) {
+    return true;
+  }
+  return orders.some(
+    (o) =>
+      (target.paidCourseId && o.paidCourseId === target.paidCourseId) ||
+      (target.planId && o.planId === target.planId)
+  );
+}
+
+/**
+ * Unlocks & enrolls purchased course(s) immediately after checkout or gateway payment,
+ * updates student identity if provided, preserves existing certificates/progress,
+ * and broadcasts a sync event across active views.
+ */
+export function unlockCoursesAfterPayment(
+  state: StudentPortalState,
+  params: {
+    planId?: CheckoutPlanTargetId;
+    paidCourseId?: string;
+    paidCourseTitle?: string;
+    linkedCheckoutPlanId?: CheckoutPlanTargetId;
+    studentName?: string;
+    studentEmail?: string;
+    orderId?: string;
+  }
+): {
+  nextState: StudentPortalState;
+  unlockedCourseIds: string[];
+  primaryCourseId: string;
+} {
+  const targetCourseIds = mapPaymentTargetToStudentCourseIds({
+    planId: params.planId,
+    paidCourseId: params.paidCourseId,
+    linkedCheckoutPlanId: params.linkedCheckoutPlanId,
+  });
+
+  let working: StudentPortalState = {
+    ...state,
+    nameAr: params.studentName?.trim() ? params.studentName.trim() : state.nameAr,
+    email: params.studentEmail?.trim() ? params.studentEmail.trim() : state.email,
+  };
+
+  for (const cid of targetCourseIds) {
+    working = enrollStudentInCourse(working, cid);
+  }
+
+  working = {
+    ...working,
+    enrolledCourses: working.enrolledCourses.map((enr) =>
+      targetCourseIds.includes(enr.courseId)
+        ? {
+            ...enr,
+            lastActivityLabelAr: 'مفتوح بالكامل بعد الدفع — جاهز لمتابعة الدروس',
+          }
+        : enr
+    ),
+  };
+
+  const unlockedTokens = new Set<string>(working.unlockedPaidCourseIds ?? []);
+  if (params.paidCourseId) unlockedTokens.add(params.paidCourseId);
+  if (params.planId) unlockedTokens.add(params.planId);
+  if (params.linkedCheckoutPlanId) unlockedTokens.add(params.linkedCheckoutPlanId);
+
+  const mappedPaidCardByPlan: Record<CheckoutPlanTargetId, string> = {
+    'starter-toolkit': 'paid-starter-toolkit',
+    'advanced-self': 'paid-pmo-scale',
+    'advanced-cohort': 'paid-growth-cohort',
+  };
+  const planKey = params.planId ?? params.linkedCheckoutPlanId;
+  if (planKey && mappedPaidCardByPlan[planKey]) {
+    unlockedTokens.add(mappedPaidCardByPlan[planKey]);
+  }
+  for (const cid of targetCourseIds) {
+    unlockedTokens.add(cid);
+  }
+
+  const orderId = params.orderId?.trim() || `QSH-PAY-${Date.now().toString().slice(-6)}`;
+  const existingOrders = working.paidOrders ?? [];
+  const nextOrders: UnlockedPaidOrderMeta[] = existingOrders.some((o) => o.orderId === orderId)
+    ? existingOrders
+    : [
+        {
+          orderId,
+          courseTitle:
+            params.paidCourseTitle?.trim() ||
+            STUDENT_COURSE_CATALOG.find((c) => c.id === targetCourseIds[0])?.titleAr ||
+            'برنامج تدريبي مفتوح',
+          planId: params.planId ?? params.linkedCheckoutPlanId,
+          paidCourseId: params.paidCourseId,
+          unlockedAt: new Date().toISOString(),
+        },
+        ...existingOrders,
+      ].slice(0, 20);
+
+  const nextState: StudentPortalState = {
+    ...working,
+    unlockedPaidCourseIds: Array.from(unlockedTokens),
+    paidOrders: nextOrders,
+  };
+
+  saveStudentPortalState(nextState);
+  return {
+    nextState,
+    unlockedCourseIds: targetCourseIds,
+    primaryCourseId: targetCourseIds[0] ?? 'growth-masterclass',
+  };
+}
+
+export function savePendingGatewayUnlock(pending: PendingGatewayUnlock): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(STUDENT_PORTAL_STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(PENDING_GATEWAY_UNLOCK_KEY, JSON.stringify(pending));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function loadPendingGatewayUnlock(): PendingGatewayUnlock | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PENDING_GATEWAY_UNLOCK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingGatewayUnlock>;
+    if (!parsed?.courseId || !parsed?.linkedCheckoutPlanId) return null;
+    return parsed as PendingGatewayUnlock;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingGatewayUnlock(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PENDING_GATEWAY_UNLOCK_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function saveStudentPortalState(
+  state: StudentPortalState,
+  options?: { emitSync?: boolean }
+): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const serialized = JSON.stringify(state);
+    const existing = window.localStorage.getItem(STUDENT_PORTAL_STORAGE_KEY);
+    if (serialized === existing) return;
+    window.localStorage.setItem(STUDENT_PORTAL_STORAGE_KEY, serialized);
+    if (options?.emitSync !== false) {
+      window.dispatchEvent(new CustomEvent(STUDENT_PORTAL_SYNC_EVENT, { detail: state }));
+    }
   } catch {
     // ignore storage quota failures
   }

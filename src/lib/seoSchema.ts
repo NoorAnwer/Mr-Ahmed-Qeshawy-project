@@ -1,4 +1,5 @@
 import type { FaqItem, ProgramItem } from './data';
+import { EXTRA_STUDENT_COURSE_FAQS } from './faqAccordion';
 import type { PaidCourseItem } from './mediaLibrary';
 import { CHECKOUT_PLANS, CURRENCIES, type CurrencyCode, convertPrice } from './pricing';
 import type { SiteContent } from './siteContent';
@@ -89,10 +90,21 @@ export function buildSiteSeoJsonLd({
     ...(sameAs.length > 0 ? { sameAs } : {}),
   };
 
-  // 1. FAQPage Schema
-  const faqs: FaqItem[] = (content.proof.faqs || []).filter(
-    (item) => Boolean(item.question?.trim()) && Boolean(item.answer?.trim())
-  );
+  // 1. FAQPage Schema (CMS FAQs + Expanded Certificate & Payment Inquiries, deduplicated)
+  const rawFaqs: FaqItem[] = [
+    ...(content.proof.faqs || []),
+    ...EXTRA_STUDENT_COURSE_FAQS.map((f) => ({ question: f.question, answer: f.answer })),
+  ].filter((item) => Boolean(item.question?.trim()) && Boolean(item.answer?.trim()));
+
+  const seenFaqQ = new Set<string>();
+  const faqs: FaqItem[] = [];
+  for (const item of rawFaqs) {
+    const key = item.question.trim().toLowerCase();
+    if (!seenFaqQ.has(key)) {
+      seenFaqQ.add(key);
+      faqs.push(item);
+    }
+  }
 
   const faqPageNode: Record<string, unknown> = {
     '@type': 'FAQPage',

@@ -49,7 +49,10 @@ import {
   enrollStudentInCourse,
   evaluateCertificateUnlock,
   getRecommendedCoursesForStudent,
+  isCourseUnlockedAfterPayment,
+  mapPaymentTargetToStudentCourseIds,
   submitCourseAssignment,
+  unlockCoursesAfterPayment,
 } from './studentPortal';
 import {
   convertPrice,
@@ -62,6 +65,7 @@ import {
   buildConsultBriefHtml,
 } from './pricing';
 import {
+  COURSES_HERO_SUCCESS_METRICS,
   computeCountUpValue,
   computeScrollCountUpFrame,
   computeStaggeredTiming,
@@ -79,6 +83,7 @@ import {
   getRankedPaymentMethodsForCurrency,
 } from './currencyConverter';
 import {
+  CERTIFICATE_COURSE_CATALOG,
   buildCertificateRecord,
   buildCertificateSvgMarkup,
   buildCertificateVerificationUrl,
@@ -88,6 +93,14 @@ import {
   getCertificateDistinction,
   validateCertificateInput,
 } from './certificateGenerator';
+import {
+  DEFAULT_LIVE_COUNTER_CONFIG,
+  buildCourseCounterCatalog,
+  computeCatalogSummaryTotals,
+  computeLiveCounterSnapshot,
+  sanitizeLiveCounterConfig,
+  stepLiveStudentTick,
+} from './liveCounter';
 import {
   SAMPLE_VERIFICATION_IDS,
   getVerifiableCertificatesRegistry,
@@ -172,6 +185,7 @@ import {
   toggleCourseTag,
 } from './courseCatalogFilter';
 import {
+  FAQ_QUICK_KEYWORDS,
   buildCoursesFaqSchemaJsonLd,
   buildDynamicFaqList,
   computeFaqTopicCounts,
@@ -181,7 +195,13 @@ import {
 import {
   areCourseAssignmentsCompleted,
   buildStudentProgressAnalytics,
+  clampVelocityTarget,
+  computeProjectedCompletion,
 } from './studentAnalytics';
+import {
+  buildCertificatePdfFilename,
+  buildHighResCertificateSvgForPdf,
+} from './certificatePdfExporter';
 import {
   BUSINESS_MODEL_PRESETS,
   buildBusinessModelInput,
@@ -292,6 +312,12 @@ import {
   resolveInitialSiteTheme,
   toggleSiteTheme,
 } from './themeMode';
+import {
+  buildOutcomesJourneySteps,
+  buildUnifiedCourseLibrary,
+  buildUnifiedDiplomaChartData,
+  computeActiveJourneyNodes,
+} from './lecurveCoursesLayout';
 import {
   formatPdfCurrency,
   formatPdfPercentDelta,
@@ -2075,8 +2101,11 @@ test('SEO JSON-LD schema builder outputs valid Schema.org FAQPage and Course ite
   assert.ok(faqNode);
   assert.ok(courseListNode);
 
-  // FAQPage contains all default FAQ items with Question + Answer
-  assert.equal(faqNode.mainEntity.length, DEFAULT_SITE_CONTENT.proof.faqs.length);
+  // FAQPage contains all default FAQ items plus expanded certificate & payment FAQs
+  assert.ok(
+    faqNode.mainEntity.length >= DEFAULT_SITE_CONTENT.proof.faqs.length,
+    `Expected at least ${DEFAULT_SITE_CONTENT.proof.faqs.length} FAQ schema entries`
+  );
   for (const entry of faqNode.mainEntity) {
     assert.equal(entry['@type'], 'Question');
     assert.ok(entry.name.length > 5);
@@ -3332,6 +3361,476 @@ test('60. Student progress analytics computes live modules, assignment scores, l
   assert.equal(statsAfter.completedAssignmentsCount, statsAfter.totalAssignmentsCount);
   assert.ok(statsAfter.currentVelocityPerWeek > statsBefore.currentVelocityPerWeek);
 });
+
+test('61. Customized learning velocity target setter clamps cleanly and computes accurate projected completion dates', () => {
+  assert.equal(clampVelocityTarget(0.1), 0.5);
+  assert.equal(clampVelocityTarget(99), 12.0);
+  assert.equal(clampVelocityTarget(4.3), 4.5);
+  assert.equal(clampVelocityTarget(Number.NaN), 3.0);
+
+  const refDate = new Date('2026-12-23T00:00:00Z');
+
+  // 14 remaining lessons at 7.0 lessons/week => 2.0 weeks => 14 days => 2027-01-06
+  const fastPlan = computeProjectedCompletion({
+    totalCompletedModules: 6,
+    totalModules: 20,
+    targetVelocityPerWeek: 7.0,
+    currentVelocityPerWeek: 4.5,
+    referenceDate: refDate,
+  });
+  assert.equal(fastPlan.remainingModules, 14);
+  assert.equal(fastPlan.isCompleted, false);
+  assert.equal(fastPlan.weeksRemainingAtTarget, 2);
+  assert.equal(fastPlan.daysRemainingAtTarget, 14);
+  assert.equal(fastPlan.projectedDateIso, '2027-01-06');
+  assert.equal(fastPlan.paceStatus, 'behind');
+  assert.equal(fastPlan.paceGapPerWeek, -2.5);
+
+  // Slower target (2.0 lessons/week) yields later completion date & 'ahead' status
+  const steadyPlan = computeProjectedCompletion({
+    totalCompletedModules: 6,
+    totalModules: 20,
+    targetVelocityPerWeek: 2.0,
+    currentVelocityPerWeek: 4.5,
+    referenceDate: refDate,
+  });
+  assert.equal(steadyPlan.weeksRemainingAtTarget, 7);
+  assert.equal(steadyPlan.daysRemainingAtTarget, 49);
+  assert.ok(steadyPlan.projectedDateIso > fastPlan.projectedDateIso);
+  assert.equal(steadyPlan.paceStatus, 'ahead');
+
+  // Fully completed state
+  const donePlan = computeProjectedCompletion({
+    totalCompletedModules: 20,
+    totalModules: 20,
+    targetVelocityPerWeek: 3.0,
+    currentVelocityPerWeek: 3.5,
+    referenceDate: refDate,
+  });
+  assert.equal(donePlan.isCompleted, true);
+  assert.equal(donePlan.daysRemainingAtTarget, 0);
+  assert.equal(donePlan.paceStatus, 'completed');
+});
+
+test('62. High-resolution certificate PDF exporter produces deterministic PDF filename and XML-valid SVG with embedded verified QR code', () => {
+  const cert = buildCertificateRecord({
+    studentName: 'أحمد سامي المنصوري',
+    studentNameEn: 'Ahmed Samy El-Mansoury',
+    courseCode: 'MAT',
+    courseTitleAr: 'تشخيص Attribution وقياس ربحية الإعلانات',
+    courseTitleEn: 'Meta Ads Attribution & Unit Economics Lab',
+    creditHours: 24,
+    rubricScore: 95,
+    completionDate: '2026-12-23',
+    city: 'الرياض',
+    instructorName: 'م. أحمد عمر القيشاوي',
+    instructorTitle: 'PMI PMO Specialist · KHDA & Cambridge TOT',
+    styleId: 'executive-dark',
+    customSerial: 'QSH-2026-MAT-7026',
+  });
+
+  assert.equal(buildCertificatePdfFilename(cert), 'QSH-2026-MAT-7026-certificate.pdf');
+  const svgDoc = buildHighResCertificateSvgForPdf(cert);
+  assert.ok(svgDoc.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
+  assert.ok(svgDoc.includes('xmlns="http://www.w3.org/2000/svg"'));
+  assert.ok(svgDoc.includes('QSH-2026-MAT-7026'));
+  assert.ok(svgDoc.includes('أحمد سامي المنصوري'));
+  // Ensure QR matrix rects are embedded
+  const rectMatches = svgDoc.match(/<rect /g) ?? [];
+  assert.ok(rectMatches.length > 35);
+});
+
+test('63. Courses hero student success metric badges compute staggered count-up frames from 0 to settled targets', () => {
+  assert.equal(COURSES_HERO_SUCCESS_METRICS.length, 3);
+  assert.deepEqual(
+    COURSES_HERO_SUCCESS_METRICS.map((m) => m.id),
+    ['active-learners', 'completion-rate', 'salary-growth']
+  );
+
+  COURSES_HERO_SUCCESS_METRICS.forEach((metric, idx) => {
+    const timing = computeStaggeredTiming(idx, 1250, 160, 110);
+    const frameAtStart = computeScrollCountUpFrame({
+      elapsedMs: 0,
+      delayMs: timing.delayMs,
+      durationMs: timing.durationMs,
+      target: metric.target,
+      decimals: metric.decimals,
+      reducedMotion: false,
+    });
+    assert.equal(frameAtStart.value, 0);
+    assert.equal(frameAtStart.settled, false);
+
+    const frameMid = computeScrollCountUpFrame({
+      elapsedMs: timing.delayMs + Math.round(timing.durationMs * 0.4),
+      delayMs: timing.delayMs,
+      durationMs: timing.durationMs,
+      target: metric.target,
+      decimals: metric.decimals,
+      reducedMotion: false,
+    });
+    assert.ok(frameMid.value > 0 && frameMid.value <= metric.target);
+
+    const frameDone = computeScrollCountUpFrame({
+      elapsedMs: timing.delayMs + timing.durationMs + 50,
+      delayMs: timing.delayMs,
+      durationMs: timing.durationMs,
+      target: metric.target,
+      decimals: metric.decimals,
+      reducedMotion: false,
+    });
+    assert.equal(frameDone.value, metric.target);
+    assert.equal(frameDone.settled, true);
+
+    const frameReduced = computeScrollCountUpFrame({
+      elapsedMs: 0,
+      delayMs: timing.delayMs,
+      durationMs: timing.durationMs,
+      target: metric.target,
+      decimals: metric.decimals,
+      reducedMotion: true,
+    });
+    assert.equal(frameReduced.value, metric.target);
+    assert.equal(frameReduced.settled, true);
+  });
+
+  assert.equal(formatKpiFullText(COURSES_HERO_SUCCESS_METRICS[0]), '540+');
+  assert.equal(formatKpiFullText(COURSES_HERO_SUCCESS_METRICS[1]), '94%');
+  assert.equal(formatKpiFullText(COURSES_HERO_SUCCESS_METRICS[2]), '+42%');
+});
+
+test('64. FAQ keyword search filters accurately on bilingual billing, curriculum, and certificate queries and supports quick resets', () => {
+  assert.deepEqual(
+    FAQ_QUICK_KEYWORDS.map((k) => k.id),
+    ['billing', 'curriculum', 'certificate']
+  );
+
+  const list = buildDynamicFaqList(FAQ_ITEMS);
+
+  // English billing query narrows directly to enrollment/billing FAQs (including payment methods)
+  const billingMatches = filterDynamicFaqs(list, { topic: 'all', query: 'billing' });
+  assert.ok(billingMatches.length >= 1);
+  assert.ok(billingMatches.every((f) => f.topic === 'enrollment'));
+  assert.ok(billingMatches.some((f) => f.answer.includes('InstaPay')));
+
+  // English curriculum query narrows to curriculum-relevant FAQs
+  const curriculumMatches = filterDynamicFaqs(list, { topic: 'all', query: 'curriculum' });
+  assert.ok(curriculumMatches.length >= 2);
+  assert.ok(curriculumMatches.some((f) => f.topic === 'curriculum'));
+  assert.ok(curriculumMatches.some((f) => f.question.includes('الأدوات')));
+  assert.equal(curriculumMatches.some((f) => f.topic === 'mentorship'), false);
+
+  // English certificate query narrows to certificate FAQs (including QSH- verification)
+  const certMatches = filterDynamicFaqs(list, { topic: 'all', query: 'certificate' });
+  assert.ok(certMatches.length >= 2);
+  assert.ok(certMatches.every((f) => f.topic === 'certificate'));
+  assert.ok(certMatches.some((f) => f.answer.includes('QSH-')));
+
+  // Empty query returns full list
+  const resetMatches = filterDynamicFaqs(list, { topic: 'all', query: '' });
+  assert.equal(resetMatches.length, list.length);
+});
+
+test('65. Live academy & course counter computes exact net hours/lessons per course or all courses and obeys live/paused/manual admin modes', () => {
+  const catalog = buildCourseCounterCatalog({
+    diploma: DEFAULT_SMART_MARKETER_DIPLOMA,
+    programs: PROGRAMS,
+    paidCourses: DEFAULT_PAID_COURSES,
+  });
+
+  // Includes flagship diploma + catalog tracks + starter toolkit
+  assert.ok(catalog.length >= 5);
+  const diplomaEntry = catalog.find((c) => c.id === 'smart-marketer-diploma');
+  assert.ok(diplomaEntry);
+  assert.equal(diplomaEntry.lessonsCount, 107);
+  assert.equal(diplomaEntry.modulesCount, 10);
+  assert.equal(diplomaEntry.netHours, 15);
+
+  // ALL courses net sum in LIVE mode applies tick delta
+  const allLive = computeLiveCounterSnapshot({
+    config: DEFAULT_LIVE_COUNTER_CONFIG,
+    catalog,
+    selectedCourseId: 'all',
+    liveTickDelta: 6,
+  });
+  assert.equal(allLive.coursesCount, catalog.length);
+  assert.equal(allLive.totalLessons, catalog.reduce((s, c) => s + c.lessonsCount, 0));
+  assert.equal(allLive.liveStudentsNow, DEFAULT_LIVE_COUNTER_CONFIG.baseLiveStudents + 6);
+  assert.ok(allLive.enteredStudents >= allLive.liveStudentsNow);
+  assert.ok(allLive.completedStudents <= allLive.enteredStudents);
+
+  // Single course selection isolates that course's net hours & lessons
+  const diplomaOnly = computeLiveCounterSnapshot({
+    config: DEFAULT_LIVE_COUNTER_CONFIG,
+    catalog,
+    selectedCourseId: 'smart-marketer-diploma',
+    liveTickDelta: 6,
+  });
+  assert.equal(diplomaOnly.coursesCount, 1);
+  assert.equal(diplomaOnly.netHours, 15);
+  assert.equal(diplomaOnly.totalLessons, 107);
+  assert.ok(diplomaOnly.liveStudentsNow < allLive.liveStudentsNow);
+
+  // PAUSED mode freezes tick delta completely
+  const pausedSnap = computeLiveCounterSnapshot({
+    config: { ...DEFAULT_LIVE_COUNTER_CONFIG, mode: 'paused' },
+    catalog,
+    selectedCourseId: 'all',
+    liveTickDelta: 12,
+  });
+  assert.equal(pausedSnap.mode, 'paused');
+  assert.equal(pausedSnap.liveStudentsNow, DEFAULT_LIVE_COUNTER_CONFIG.baseLiveStudents);
+
+  // MANUAL mode applies admin overrides cleanly & ignores tick delta
+  const manualSnap = computeLiveCounterSnapshot({
+    config: sanitizeLiveCounterConfig({
+      visible: true,
+      mode: 'manual',
+      baseLiveStudents: 630,
+      baseEnteredStudents: 780,
+      baseCompletedStudents: 590,
+      manualTotalCourses: 7,
+      manualTotalHours: 140,
+      manualTotalLessons: 260,
+    }),
+    catalog,
+    selectedCourseId: 'all',
+    liveTickDelta: 10,
+  });
+  assert.equal(manualSnap.mode, 'manual');
+  assert.equal(manualSnap.coursesCount, 7);
+  assert.equal(manualSnap.netHours, 140);
+  assert.equal(manualSnap.totalLessons, 260);
+  assert.equal(manualSnap.liveStudentsNow, 630);
+  assert.equal(manualSnap.enteredStudents, 780);
+  assert.equal(manualSnap.completedStudents, 590);
+
+  // stepLiveStudentTick keeps bounds safe
+  assert.equal(stepLiveStudentTick(24, 1), 20);
+  assert.equal(stepLiveStudentTick(-12, -1), -8);
+});
+
+test('66. Courses verified certificate catalog personalizes Special Course Academy credentials with unique QSH IDs and QR matrices', () => {
+  assert.ok(CERTIFICATE_COURSE_CATALOG.length >= 4);
+  for (const option of CERTIFICATE_COURSE_CATALOG) {
+    const record = buildCertificateRecord({
+      studentName: 'سارة علي المنصوري',
+      studentNameEn: 'Sara Ali El-Mansoury',
+      courseCode: option.code,
+      courseTitleAr: option.titleAr,
+      courseTitleEn: option.titleEn,
+      creditHours: option.creditHours,
+      rubricScore: 96,
+      completionDate: '2026-12-24',
+      city: 'الرياض',
+      instructorName: 'م. أحمد عمر القيشاوي',
+      instructorTitle: 'PMI PMO Specialist · KHDA & Cambridge TOT',
+      styleId: 'slate-obsidian',
+    });
+
+    assert.ok(record.serial.startsWith(`QSH-2026-${option.code}-`));
+    assert.equal(record.studentName, 'سارة علي المنصوري');
+    assert.equal(record.creditHours, option.creditHours);
+    assert.ok(record.verificationUrl.includes(record.serial));
+
+    const qr = buildDeterministicQrMatrix(record.serial, 11);
+    assert.equal(qr.length, 11);
+    assert.equal(qr[0].length, 11);
+  }
+});
+
+test('67. Unified diploma chart data consolidates all 10 modules, 107 lessons, hours, and 70/20/10 content mix cleanly', () => {
+  const chart = buildUnifiedDiplomaChartData(DEFAULT_SMART_MARKETER_DIPLOMA);
+  assert.equal(chart.totalModules, 10);
+  assert.equal(chart.totalLessons, 107);
+  assert.equal(chart.totalHours, 15);
+  assert.equal(chart.platformsHours, 9.5);
+  assert.equal(chart.bars.length, 10);
+  assert.equal(chart.contentMix.practicalPct, 70);
+  assert.equal(chart.contentMix.fundamentalsPct, 20);
+  assert.equal(chart.contentMix.casesAndEvalPct, 10);
+
+  const metaBar = chart.bars.find((b) => b.id === 4);
+  assert.ok(metaBar);
+  assert.equal(metaBar.durationMin, 240);
+  assert.equal(metaBar.lessonCount, 28);
+  assert.equal(metaBar.heightPct, 100);
+  assert.equal(metaBar.isPlatform, true);
+
+  const journey = buildOutcomesJourneySteps();
+  assert.equal(journey.length, 4);
+  assert.equal(journey[0].code, '01');
+  assert.equal(journey[3].eyebrowEn, 'SCALE');
+  assert.equal(computeActiveJourneyNodes(0, 4), 1);
+  assert.equal(computeActiveJourneyNodes(0.55, 4), 3);
+  assert.equal(computeActiveJourneyNodes(1, 4), 4);
+});
+
+test('68. Unified course library merges applied programs and paid programs with accurate category counts, tags, and currency formatting', () => {
+  const all = buildUnifiedCourseLibrary({
+    programs: PROGRAMS,
+    paidCourses: DEFAULT_PAID_COURSES,
+    currency: 'EGP',
+    rates: DEFAULT_SITE_CONTENT.pricing.rates,
+    category: 'all',
+    selectedTags: [],
+    query: '',
+  });
+  assert.equal(all.items.length, PROGRAMS.length + DEFAULT_PAID_COURSES.filter((c) => c.active).length);
+  assert.equal(all.tabs.find((t) => t.id === 'all')?.count, all.totalCount);
+  assert.equal(all.tabs.find((t) => t.id === 'paid')?.count, 3);
+  assert.ok(all.items.every((item) => item.priceCurrencySuffix === 'ج.م'));
+
+  const paidOnly = buildUnifiedCourseLibrary({
+    programs: PROGRAMS,
+    paidCourses: DEFAULT_PAID_COURSES,
+    currency: 'USD',
+    rates: DEFAULT_SITE_CONTENT.pricing.rates,
+    category: 'paid',
+    selectedTags: [],
+    query: '',
+  });
+  assert.equal(paidOnly.items.length, 3);
+  assert.ok(paidOnly.items.every((item) => item.source === 'paid'));
+
+  const pmoSearch = buildUnifiedCourseLibrary({
+    programs: PROGRAMS,
+    paidCourses: DEFAULT_PAID_COURSES,
+    currency: 'USD',
+    rates: DEFAULT_SITE_CONTENT.pricing.rates,
+    category: 'all',
+    selectedTags: ['pmo'],
+    query: 'PMO',
+  });
+  assert.equal(pmoSearch.items.length, 2);
+});
+
+test('69. Hero catalog summary totals bind dynamically to real course data and reflect newly added courses immediately', () => {
+  const baseCatalog = buildCourseCounterCatalog({
+    diploma: DEFAULT_SMART_MARKETER_DIPLOMA,
+    programs: PROGRAMS,
+    paidCourses: DEFAULT_PAID_COURSES,
+  });
+  const baseTotals = computeCatalogSummaryTotals(baseCatalog);
+
+  assert.equal(baseTotals.coursesCount, baseCatalog.length);
+  assert.equal(
+    baseTotals.totalLessons,
+    baseCatalog.reduce((sum, entry) => sum + entry.lessonsCount, 0)
+  );
+  assert.equal(
+    baseTotals.netHours,
+    Math.round((baseCatalog.reduce((sum, entry) => sum + entry.netMinutes, 0) / 60) * 10) / 10
+  );
+
+  const expandedPaidCourses = [
+    ...DEFAULT_PAID_COURSES,
+    {
+      ...DEFAULT_PAID_COURSES[0],
+      id: 'paid-tiktok-scale-2026',
+      title: 'كورس توسع TikTok وSnap للأرباح',
+      subtitle: 'مسار تطبيقي جديد',
+      priceUsd: 129,
+      duration: '12 ساعة · 18 درساً',
+      lessonsCount: 18,
+      badge: 'جديد',
+      paymentGatewayUrl: 'https://checkout.qeshawy.com/tiktok-scale',
+      active: true,
+    },
+  ];
+
+  const expandedCatalog = buildCourseCounterCatalog({
+    diploma: DEFAULT_SMART_MARKETER_DIPLOMA,
+    programs: PROGRAMS,
+    paidCourses: expandedPaidCourses,
+  });
+  const expandedTotals = computeCatalogSummaryTotals(expandedCatalog);
+
+  assert.equal(expandedTotals.coursesCount, baseTotals.coursesCount + 1);
+  assert.equal(expandedTotals.totalLessons, baseTotals.totalLessons + 18);
+  assert.equal(expandedTotals.netHours, Math.round(((baseTotals.netMinutes + 720) / 60) * 10) / 10);
+});
+
+test('70. Checkout and payment gateway unlock courses immediately in StudentPortalState while preserving existing progress and certificates', () => {
+  assert.deepEqual(
+    mapPaymentTargetToStudentCourseIds({ planId: 'starter-toolkit' }),
+    ['starter-toolkit']
+  );
+  assert.deepEqual(
+    mapPaymentTargetToStudentCourseIds({ planId: 'advanced-self' }),
+    ['growth-masterclass']
+  );
+  assert.deepEqual(
+    mapPaymentTargetToStudentCourseIds({ planId: 'advanced-cohort' }),
+    ['growth-masterclass', 'meta-attribution']
+  );
+  assert.deepEqual(
+    mapPaymentTargetToStudentCourseIds({ paidCourseId: 'paid-pmo-scale' }),
+    ['pmo-governance', 'growth-masterclass']
+  );
+
+  const initialState = createDefaultStudentPortalState();
+  assert.equal(
+    isCourseUnlockedAfterPayment(initialState, { paidCourseId: 'paid-pmo-scale' }),
+    false
+  );
+  assert.equal(
+    isCourseUnlockedAfterPayment(initialState, { planId: 'starter-toolkit' }),
+    false
+  );
+
+  const existingGmmCertSerial = initialState.issuedCertificates['growth-masterclass']?.serial;
+  assert.ok(existingGmmCertSerial);
+
+  // Unlock Starter Toolkit after checkout
+  const starterRes = unlockCoursesAfterPayment(initialState, {
+    planId: 'starter-toolkit',
+    paidCourseId: 'paid-starter-toolkit',
+    paidCourseTitle: 'حزمة أدوات الميديا باير المحترف',
+    studentName: 'كريم طارق فؤاد',
+    studentEmail: 'kareem@example.com',
+    orderId: 'QSH-901122',
+  });
+
+  assert.equal(starterRes.primaryCourseId, 'starter-toolkit');
+  assert.equal(starterRes.nextState.nameAr, 'كريم طارق فؤاد');
+  assert.equal(starterRes.nextState.email, 'kareem@example.com');
+  assert.equal(
+    starterRes.nextState.issuedCertificates['growth-masterclass']?.serial,
+    existingGmmCertSerial
+  );
+  assert.equal(
+    isCourseUnlockedAfterPayment(starterRes.nextState, {
+      paidCourseId: 'paid-starter-toolkit',
+      planId: 'starter-toolkit',
+    }),
+    true
+  );
+  assert.ok(
+    starterRes.nextState.enrolledCourses.some((c) => c.courseId === 'starter-toolkit')
+  );
+  assert.equal(starterRes.nextState.paidOrders?.[0]?.orderId, 'QSH-901122');
+
+  // Unlock PMO Scale after external gateway payment
+  const pmoRes = unlockCoursesAfterPayment(starterRes.nextState, {
+    paidCourseId: 'paid-pmo-scale',
+    planId: 'advanced-self',
+    paidCourseTitle: 'برنامج تأسيس مكاتب PMO',
+    orderId: 'QSH-901199',
+  });
+
+  assert.equal(pmoRes.primaryCourseId, 'pmo-governance');
+  assert.equal(
+    isCourseUnlockedAfterPayment(pmoRes.nextState, { paidCourseId: 'paid-pmo-scale' }),
+    true
+  );
+  assert.ok(pmoRes.nextState.enrolledCourses.some((c) => c.courseId === 'pmo-governance'));
+  assert.ok(pmoRes.nextState.assignments.some((a) => a.courseId === 'pmo-governance'));
+});
+
+
+
+
+
 
 
 

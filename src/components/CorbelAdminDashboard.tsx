@@ -31,11 +31,13 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Compass,
   Copy,
   CreditCard,
   Database,
   Download,
   ExternalLink,
+  FileSpreadsheet,
   FileText,
   Globe,
   GraduationCap,
@@ -63,11 +65,13 @@ import {
   Unlink,
   UploadCloud,
   Video,
+  Wand2,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { useSiteContent } from '../context/SiteContentContext';
+import { useLanguage } from '../context/LanguageContext';
 import { db, auth } from '../lib/firebase';
 import { AdminSmokeyLogin } from './AdminSmokeyLogin';
 import { AdminCrmPanel } from './AdminCrmPanel';
@@ -79,7 +83,27 @@ import { AdminPaidCoursesPanel } from './AdminPaidCoursesPanel';
 import { AdminMediaVideosPanel } from './AdminMediaVideosPanel';
 import { AnalyticsReportModal } from './AnalyticsReportModal';
 import { YouTubeLivePanel } from './YouTubeLivePanel';
+import { AdminLiveCounterPanel } from './AdminLiveCounterPanel';
+import { AdminSiteStudioPanel } from './AdminSiteStudioPanel';
+import { AdminOnboardingTour } from './AdminOnboardingTour';
 import LiquidMetal from './ui/LiquidMetal';
+import {
+  markAdminTourCompleted,
+  shouldAutoStartAdminTour,
+} from '../lib/adminTour';
+import { downloadEnrollmentStatsCsv } from '../lib/studentEnrollmentCsv';
+import { loadStudentPortalState } from '../lib/studentPortal';
+import {
+  uploadImageAssetFile,
+  type VideoThumbnailMode,
+  type VideoThumbnailPosition,
+} from '../lib/videoThumbnail';
+import {
+  DEFAULT_LIVE_COUNTER_CONFIG,
+  sanitizeLiveCounterConfig,
+  stepLiveStudentTick,
+  type LiveCounterConfig,
+} from '../lib/liveCounter';
 import {
   DEFAULT_WEBSITE_PALETTE,
   WEBSITE_PALETTE_PRESETS,
@@ -144,6 +168,7 @@ export type CorbelTheme = 'light' | 'dark';
 
 type ViewId =
   | 'dashboard'
+  | 'studio'
   | 'diploma'
   | 'marketing'
   | 'crm'
@@ -274,6 +299,7 @@ const EQ: Record<Scope, number[]> = {
 /* ── navigation metadata ────────────────────────────────────────────────── */
 const TABS: ViewId[] = [
   'dashboard',
+  'studio',
   'diploma',
   'marketing',
   'crm',
@@ -284,7 +310,7 @@ const TABS: ViewId[] = [
   'social',
   'site',
 ];
-const TABS_NARROW = 4;
+const TABS_NARROW = 5;
 
 const PAGES: Record<
   ViewId,
@@ -294,6 +320,11 @@ const PAGES: Record<
     label: 'Analytics',
     title: 'Growth & Social Analytics',
     icon: LayoutDashboard,
+  },
+  studio: {
+    label: 'Site Studio',
+    title: 'Full Site Studio · استوديو التحكم الكامل',
+    icon: Wand2,
   },
   diploma: {
     label: 'Smart Marketer',
@@ -2211,6 +2242,11 @@ export function CorbelAdminDashboard({
     resetSection,
     refreshContent,
   } = useSiteContent();
+  const { lang, dir, isEn, toggleLang } = useLanguage();
+  const [tourOpen, setTourOpen] = useState(false);
+  const [tourStep, setTourStep] = useState(0);
+  const [uploadingDrawerThumb, setUploadingDrawerThumb] = useState(false);
+  const tourAutoCheckedRef = useRef(false);
 
   const reduce = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -2322,7 +2358,7 @@ export function CorbelAdminDashboard({
     setFaqsDraft(content.proof.faqs);
   }, [content]);
 
-  const wideTabs = useMedia('(min-width: 1380px)');
+  const wideTabs = useMedia('(min-width: 1620px)');
   useEffect(() => {
     if (wideTabs) setMoreMenu(false);
   }, [wideTabs]);
@@ -2336,13 +2372,38 @@ export function CorbelAdminDashboard({
     );
   }, []);
 
-  // Gentle live counter animation for active students / visitors
+  const [liveTickDelta, setLiveTickDelta] = useState(0);
+  const liveCounterConfig = useMemo(
+    () =>
+      sanitizeLiveCounterConfig(
+        generalDraft.liveCounterConfig ?? DEFAULT_LIVE_COUNTER_CONFIG
+      ),
+    [generalDraft.liveCounterConfig]
+  );
+
+  // Sync live counter ticking strictly with Admin Live Counter mode ('live' | 'paused' | 'manual')
   useEffect(() => {
+    if (liveCounterConfig.mode !== 'live') {
+      setLiveTickDelta(0);
+      setLiveCount(liveCounterConfig.baseLiveStudents);
+      return;
+    }
+
+    setLiveCount(Math.max(0, liveCounterConfig.baseLiveStudents + liveTickDelta));
     const t = window.setInterval(() => {
-      setLiveCount((n) => Math.max(510, Math.min(620, n + (Math.random() > 0.48 ? 2 : -1))));
-    }, 3200);
+      const dir: 1 | -1 = Math.random() > 0.45 ? 1 : -1;
+      setLiveTickDelta((prev) => {
+        const nextDelta = stepLiveStudentTick(prev, dir);
+        setLiveCount(Math.max(0, liveCounterConfig.baseLiveStudents + nextDelta));
+        return nextDelta;
+      });
+    }, liveCounterConfig.tickIntervalMs);
     return () => window.clearInterval(t);
-  }, []);
+  }, [
+    liveCounterConfig.mode,
+    liveCounterConfig.baseLiveStudents,
+    liveCounterConfig.tickIntervalMs,
+  ]);
 
   // Live Firestore CRM sync for verified administrators
   useEffect(() => {
@@ -2725,6 +2786,194 @@ export function CorbelAdminDashboard({
       toast(`Website & Dashboard colors applied live (${label})!`);
     }
   };
+
+  const handleUpdateLiveCounterConfig = async (
+    nextConfig: LiveCounterConfig,
+    persistToCloud: boolean
+  ) => {
+    const sanitized = sanitizeLiveCounterConfig(nextConfig);
+    const nextGeneral: GeneralSectionData = {
+      ...generalDraft,
+      liveCounterConfig: sanitized,
+    };
+    setGeneralDraft(nextGeneral);
+    setLiveCount(sanitized.baseLiveStudents);
+    applySectionLocal('general', nextGeneral);
+
+    if (persistToCloud) {
+      if (isAdmin) {
+        setSaving(true);
+        try {
+          await saveSection('general', nextGeneral);
+          toast('Live counter settings published globally to qeshawy.com!');
+        } catch (err) {
+          toast(
+            err instanceof Error
+              ? err.message
+              : 'Could not save live counter settings to Firestore.'
+          );
+        } finally {
+          setSaving(false);
+        }
+      } else {
+        toast('Live counter updated locally on the website! Sign in as Admin to sync to Firestore.');
+      }
+    }
+  };
+
+  const handleStudioPublishNewCourse = async (
+    newProgram: ProgramItem,
+    newPaidCourse: PaidCourseItem | null,
+    persistToCloud: boolean
+  ) => {
+    const nextPrograms = [...programsDraft, newProgram];
+    const nextPaidCourses = newPaidCourse
+      ? [...paidCoursesDraft, newPaidCourse]
+      : paidCoursesDraft;
+    setProgramsDraft(nextPrograms);
+    setPaidCoursesDraft(nextPaidCourses);
+    const nextCoursesPayload = {
+      programs: nextPrograms,
+      playbooks: playbooksDraft,
+      paidCourses: nextPaidCourses,
+    };
+    applySectionLocal('courses', nextCoursesPayload);
+    if (persistToCloud && isAdmin) {
+      setSaving(true);
+      try {
+        await saveSection('courses', nextCoursesPayload);
+        toast(`Published "${newProgram.title}" live to the Courses page (/)!`);
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Could not publish course to Firestore.');
+      } finally {
+        setSaving(false);
+      }
+    } else {
+      toast(`Added "${newProgram.title}" live to the Courses page (/)!`);
+    }
+  };
+
+  const handleStudioSaveGeneral = async (
+    patch: Partial<
+      Pick<GeneralSectionData, 'typography' | 'customSections' | 'copyOverrides'>
+    >,
+    persistToCloud: boolean
+  ) => {
+    const nextGeneral: GeneralSectionData = {
+      ...generalDraft,
+      ...patch,
+    };
+    setGeneralDraft(nextGeneral);
+    applySectionLocal('general', nextGeneral);
+    if (persistToCloud && isAdmin) {
+      setSaving(true);
+      try {
+        await saveSection('general', nextGeneral);
+        toast('Site Studio updates published live across the website!');
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Could not publish Site Studio changes.');
+      } finally {
+        setSaving(false);
+      }
+    } else if (persistToCloud) {
+      toast('Site Studio updates applied live locally! Sign in as Admin to sync to Firestore.');
+    }
+  };
+
+  const handleStudioSaveMedia = async (
+    patch: Partial<MediaSectionData>,
+    persistToCloud: boolean
+  ) => {
+    const nextMedia: MediaSectionData = {
+      ...mediaDraft,
+      ...patch,
+    };
+    setMediaDraft(nextMedia);
+    applySectionLocal('media', nextMedia);
+    if (persistToCloud && isAdmin) {
+      setSaving(true);
+      try {
+        await saveSection('media', nextMedia);
+        toast('Site images & covers published live!');
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Could not publish media updates.');
+      } finally {
+        setSaving(false);
+      }
+    } else if (persistToCloud) {
+      toast('Site images applied live locally! Sign in as Admin to sync to Firestore.');
+    }
+  };
+
+  const handleStudioUpdatePaidCourseThumbnail = async (
+    courseId: string,
+    thumbnailUrl: string,
+    persistToCloud: boolean
+  ) => {
+    const nextPaidCourses = paidCoursesDraft.map((c) =>
+      c.id === courseId ? { ...c, thumbnail: thumbnailUrl } : c
+    );
+    setPaidCoursesDraft(nextPaidCourses);
+    const nextCourses = {
+      programs: programsDraft,
+      playbooks: playbooksDraft,
+      paidCourses: nextPaidCourses,
+    };
+    applySectionLocal('courses', nextCourses);
+    if (persistToCloud && isAdmin) {
+      setSaving(true);
+      try {
+        await saveSection('courses', nextCourses);
+        toast('Course cover image published live!');
+      } catch (err) {
+        toast(err instanceof Error ? err.message : 'Could not publish course cover.');
+      } finally {
+        setSaving(false);
+      }
+    } else if (persistToCloud) {
+      toast('Course cover updated locally!');
+    }
+  };
+
+  const handleExportEnrollmentsCsv = useCallback(() => {
+    const result = downloadEnrollmentStatsCsv(
+      {
+        content,
+        orders: crmOrders,
+        studentState: loadStudentPortalState(),
+        lang,
+      },
+      lang
+    );
+    toast(
+      isEn
+        ? `Exported ${result.filename} (${result.rowCount} rows)`
+        : `تم تصدير تقرير إحصائيات الطلاب (${result.rowCount} صف)`
+    );
+  }, [content, crmOrders, lang, isEn, toast]);
+
+  const adminTourIdentity = user?.email || 'preview-admin';
+
+  useEffect(() => {
+    if (!isAdmin && !previewGranted) return;
+    if (tourAutoCheckedRef.current) return;
+    tourAutoCheckedRef.current = true;
+    const search = typeof window !== 'undefined' ? window.location.search : '';
+    if (shouldAutoStartAdminTour({ adminIdentity: adminTourIdentity, search })) {
+      setTourStep(0);
+      setTourOpen(true);
+    }
+  }, [isAdmin, previewGranted, adminTourIdentity]);
+
+  const handleCompleteOrSkipTour = useCallback(() => {
+    markAdminTourCompleted(adminTourIdentity);
+    setTourOpen(false);
+  }, [adminTourIdentity]);
+
+  const handleReplayTour = useCallback(() => {
+    setTourStep(0);
+    setTourOpen(true);
+  }, []);
 
   const handleUploadImageAsset = async (
     field: 'heroStudio' | 'editorialBanner' | 'ytAttribution' | 'ytCpmCpa' | 'ytMarketingPlan',
@@ -3119,7 +3368,7 @@ export function CorbelAdminDashboard({
     <MotionConfig reducedMotion="user">
       <div
         ref={rootRef}
-        dir="ltr"
+        dir={dir}
         data-theme={theme}
         data-palette={palette}
         style={dashboardAccentCssVars as CSSProperties}
@@ -3180,6 +3429,17 @@ export function CorbelAdminDashboard({
               </button>
               <button
                 type="button"
+                onClick={() => go('studio')}
+                aria-current={view === 'studio' ? 'page' : undefined}
+                aria-label="Full Site Studio (Courses, Sections, Fonts & Text)"
+                className="cb-dock-btn relative"
+                data-testid="dock-studio-btn"
+              >
+                <Wand2 size={18} aria-hidden="true" />
+                <span className="cb-tipr">Site Studio · تحكم كامل</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => go('marketing')}
                 aria-current={view === 'marketing' ? 'page' : undefined}
                 aria-label="Marketing & Affiliates"
@@ -3232,11 +3492,11 @@ export function CorbelAdminDashboard({
               <button
                 type="button"
                 onClick={onBackToSite}
-                aria-label="Return to Live Website"
+                aria-label={isEn ? 'Return to Live Website' : 'العودة للموقع الرئيسي'}
                 className="cb-dock-btn"
               >
                 <Globe size={18} aria-hidden="true" />
-                <span className="cb-tipr">Live Website</span>
+                <span className="cb-tipr">{isEn ? 'Live Website' : 'الموقع الرئيسي'}</span>
               </button>
 
               <button
@@ -3381,7 +3641,7 @@ export function CorbelAdminDashboard({
 
           {/* TOP BAR */}
           <motion.header
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 px-4 pb-3 pt-4 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:gap-5 lg:pb-5 lg:pl-[104px] lg:pr-7 lg:pt-[22px]"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 px-4 pb-3 pt-4 sm:px-6 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-4 lg:pb-5 lg:pl-[104px] lg:pr-7 lg:pt-[22px]"
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.65, ease: EXPO }}
@@ -3396,17 +3656,17 @@ export function CorbelAdminDashboard({
               </span>
               <span className="grid min-w-0 leading-[1.2]">
                 <b className="truncate text-[17px] font-bold tracking-[-0.02em] max-md:text-[15px]">
-                  Qeshawy Admin
+                  {isEn ? 'Qeshawy Admin' : 'لوحة تحكم القيشاوي'}
                 </b>
                 <small className="cb-muted whitespace-nowrap text-xs max-2xl:hidden">
-                  مختبر النمو الحديث · CMS & Social
+                  {isEn ? 'Modern Growth Lab · CMS & Social' : 'مختبر النمو الحديث · CMS & Social'}
                 </small>
               </span>
             </button>
 
             <div
               ref={tabsWrap}
-              className="relative hidden min-w-0 justify-self-center lg:block"
+              className="relative hidden max-w-full min-w-0 justify-self-center lg:block"
             >
               <PillTabs<ViewId | 'more'>
                 variant="ink"
@@ -3471,11 +3731,39 @@ export function CorbelAdminDashboard({
             <div className="flex items-center gap-2 justify-self-end">
               <button
                 type="button"
+                data-testid="admin-replay-tour-btn"
+                onClick={handleReplayTour}
+                aria-label={isEn ? 'Start Guided Admin Tour' : 'بدء الجولة التعريفية للوحة التحكم'}
+                title={isEn ? 'Guided Tour' : 'جولة تعريفية'}
+                className="cb-btn cb-btn-sm max-sm:hidden"
+              >
+                <Compass size={14} aria-hidden="true" />
+                <span>{isEn ? 'Guided Tour' : 'جولة تعريفية'}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid="admin-lang-switch-btn"
+                onClick={toggleLang}
+                aria-label={
+                  isEn
+                    ? 'Switch website and dashboard language to Arabic'
+                    : 'تبديل لغة الموقع واللوحة إلى الإنجليزية'
+                }
+                title={isEn ? 'Switch to Arabic' : 'التبديل إلى الإنجليزية'}
+                className="cb-btn cb-btn-sm"
+              >
+                <Globe size={14} aria-hidden="true" />
+                <span>{lang === 'ar' ? 'الإنجليزية' : 'Arabic'}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={onBackToSite}
                 className="cb-btn cb-btn-sm max-sm:hidden"
               >
                 <ArrowLeft size={14} aria-hidden="true" />
-                <span>Website</span>
+                <span>{isEn ? 'Website' : 'الموقع'}</span>
               </button>
 
               {user ? (
@@ -3492,7 +3780,13 @@ export function CorbelAdminDashboard({
                     {initialsOf(ownerDisplay)}
                   </span>
                   <span className="max-w-[110px] truncate text-xs font-semibold max-md:hidden">
-                    {isAdmin ? 'Admin' : 'Viewer'}
+                    {isAdmin
+                      ? isEn
+                        ? 'Admin'
+                        : 'مدير'
+                      : isEn
+                        ? 'Viewer'
+                        : 'معاينة'}
                   </span>
                 </button>
               ) : (
@@ -3503,7 +3797,15 @@ export function CorbelAdminDashboard({
                   className="cb-btn cb-btn-emerald cb-btn-sm"
                 >
                   <LogIn size={14} aria-hidden="true" />
-                  <span>{signingIn ? 'Signing in…' : 'Admin Sign In'}</span>
+                  <span>
+                    {signingIn
+                      ? isEn
+                        ? 'Signing in…'
+                        : 'جارٍ الدخول…'
+                      : isEn
+                        ? 'Admin Sign In'
+                        : 'دخول الإدارة'}
+                  </span>
                 </button>
               )}
             </div>
@@ -3541,17 +3843,41 @@ export function CorbelAdminDashboard({
                 </motion.div>
               )}
 
-              <div
-                className="ml-auto inline-flex h-[34px] items-center gap-[7px] rounded-full bg-[var(--cb-mint)] pl-3 pr-[13px] text-[13px] font-semibold text-[#0f172a]"
-                title="Active learners & visitors across Cairo · Riyadh · Dubai"
+              <button
+                type="button"
+                data-testid="admin-header-live-counter-pill"
+                onClick={() => {
+                  go('dashboard');
+                  window.setTimeout(() => {
+                    document
+                      .getElementById('admin-live-counter-panel')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }, 120);
+                }}
+                className={`ml-auto inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-full pl-3 pr-[13px] text-[13px] font-semibold text-[#0f172a] transition-opacity hover:opacity-90 ${
+                  liveCounterConfig.mode === 'live'
+                    ? 'bg-[var(--cb-mint)]'
+                    : liveCounterConfig.mode === 'paused'
+                      ? 'bg-amber-200'
+                      : 'bg-sky-200'
+                }`}
+                title="Click to control Live Counter (Live / Pause / Manual Adjust)"
               >
                 <span
-                  className="cb-ping relative h-[7px] w-[7px] rounded-full bg-current"
+                  className={`relative h-[7px] w-[7px] rounded-full bg-current ${
+                    liveCounterConfig.mode === 'live' ? 'cb-ping' : ''
+                  }`}
                   aria-hidden="true"
                 />
                 <Odometer value={liveCount} />
-                <span className="font-medium max-md:hidden">active learners</span>
-              </div>
+                <span className="font-medium max-md:hidden">
+                  {liveCounterConfig.mode === 'live'
+                    ? 'active learners'
+                    : liveCounterConfig.mode === 'paused'
+                      ? 'paused'
+                      : 'manual'}
+                </span>
+              </button>
             </div>
 
             {/* ADMIN AUTH STATUS BANNER (if not signed in yet) */}
@@ -3687,6 +4013,17 @@ export function CorbelAdminDashboard({
                         aria-hidden="true"
                       />
                       <span>Sync Social</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="admin-export-enrollments-csv-btn"
+                      className="cb-btn max-sm:flex-1"
+                      onClick={handleExportEnrollmentsCsv}
+                    >
+                      <FileSpreadsheet size={15} aria-hidden="true" />
+                      <span>
+                        {isEn ? 'Export Enrollments CSV' : 'تصدير إحصائيات الطلاب'}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -3853,6 +4190,18 @@ export function CorbelAdminDashboard({
                         </button>
                       </div>
                     </section>
+
+                    {/* LIVE COURSE & STUDENT COUNTER CONTROL PANEL */}
+                    <AdminLiveCounterPanel
+                      content={content}
+                      config={liveCounterConfig}
+                      liveTickDelta={liveTickDelta}
+                      saving={saving}
+                      isAdmin={isAdmin}
+                      onUpdateConfig={(next, persist) =>
+                        void handleUpdateLiveCounterConfig(next, persist)
+                      }
+                    />
 
                     {/* LIVE YOUTUBE DATA API V3 STRIP */}
                     <YouTubeLivePanel
@@ -5627,6 +5976,38 @@ export function CorbelAdminDashboard({
             )}
 
             {/* ===============================================================
+                VIEW 8-STUDIO: ADDITIVE FULL NO-CODE SITE STUDIO
+               =============================================================== */}
+            {view === 'studio' && (
+              <AdminSiteStudioPanel
+                content={content}
+                isAdmin={isAdmin}
+                saving={saving}
+                liveCounterConfig={sanitizeLiveCounterConfig(
+                  generalDraft.liveCounterConfig ?? DEFAULT_LIVE_COUNTER_CONFIG
+                )}
+                liveTickDelta={0}
+                onUpdateLiveCounter={(next, persist) => {
+                  void handleUpdateLiveCounterConfig(next, persist);
+                }}
+                onPublishNewCourse={(program, paidCourse, persist) => {
+                  void handleStudioPublishNewCourse(program, paidCourse, persist);
+                }}
+                onSaveStudioGeneral={(patch, persist) => {
+                  void handleStudioSaveGeneral(patch, persist);
+                }}
+                onSaveMediaAssets={(patch, persist) => {
+                  void handleStudioSaveMedia(patch, persist);
+                }}
+                onUpdatePaidCourseThumbnail={(courseId, url, persist) => {
+                  void handleStudioUpdatePaidCourseThumbnail(courseId, url, persist);
+                }}
+                onJumpToView={(targetId) => go(targetId as ViewId)}
+                onBackToSite={onBackToSite}
+              />
+            )}
+
+            {/* ===============================================================
                 VIEW 8A: DEDICATED BRAND COLOR SCHEME CUSTOMIZER
                =============================================================== */}
             {view === 'colors' && (
@@ -6288,23 +6669,126 @@ export function CorbelAdminDashboard({
                   />
                 </label>
               )}
-              <label className="grid gap-1">
+              <div className="grid gap-2 rounded-2xl border border-[var(--cb-line)] bg-[var(--cb-surface-2)] p-3">
                 <span className="cb-faint text-xs font-semibold">
-                  Thumbnail Image URL
+                  Thumbnail / Cover Mode
                 </span>
-                <input
-                  className="cb-input"
-                  value={editingLesson.image}
-                  onChange={(e) =>
-                    setVideosDraft((p) => ({
-                      ...p,
-                      lessons: p.lessons.map((l, i) =>
-                        i === editingLessonIdx ? { ...l, image: e.target.value } : l
-                      ),
-                    }))
-                  }
-                />
-              </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'custom' as VideoThumbnailMode, label: 'Custom Cover' },
+                      { id: 'first-frame' as VideoThumbnailMode, label: 'First Video Frame' },
+                      { id: 'none' as VideoThumbnailMode, label: 'No Thumbnail' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        setVideosDraft((p) => ({
+                          ...p,
+                          lessons: p.lessons.map((l, i) =>
+                            i === editingLessonIdx
+                              ? {
+                                  ...l,
+                                  thumbnailMode: opt.id,
+                                  image: opt.id === 'none' ? '' : l.image,
+                                }
+                              : l
+                          ),
+                        }))
+                      }
+                      className={`cb-btn cb-btn-sm text-xs ${
+                        (editingLesson.thumbnailMode ?? 'custom') === opt.id
+                          ? 'cb-btn-ink'
+                          : ''
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {(editingLesson.thumbnailMode ?? 'custom') === 'custom' && (
+                  <div className="grid gap-2">
+                    <div className="flex gap-2">
+                      <input
+                        className="cb-input flex-1 text-xs"
+                        placeholder="Thumbnail Image URL"
+                        value={editingLesson.image}
+                        onChange={(e) =>
+                          setVideosDraft((p) => ({
+                            ...p,
+                            lessons: p.lessons.map((l, i) =>
+                              i === editingLessonIdx
+                                ? { ...l, image: e.target.value, thumbnailMode: 'custom' }
+                                : l
+                            ),
+                          }))
+                        }
+                      />
+                      <label className="cb-btn cb-btn-sm shrink-0 cursor-pointer">
+                        <UploadCloud size={13} aria-hidden="true" />
+                        <span>{uploadingDrawerThumb ? '…' : 'Upload Cover'}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f) return;
+                            setUploadingDrawerThumb(true);
+                            try {
+                              const url = await uploadImageAssetFile(f);
+                              setVideosDraft((p) => ({
+                                ...p,
+                                lessons: p.lessons.map((l, i) =>
+                                  i === editingLessonIdx
+                                    ? { ...l, image: url, thumbnailMode: 'custom' }
+                                    : l
+                                ),
+                              }));
+                              toast('Custom cover uploaded!');
+                            } catch (err) {
+                              toast(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Cover upload failed.'
+                              );
+                            } finally {
+                              setUploadingDrawerThumb(false);
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <select
+                      aria-label="Thumbnail framing position"
+                      className="cb-input text-xs"
+                      value={editingLesson.thumbnailPosition ?? 'center'}
+                      onChange={(e) =>
+                        setVideosDraft((p) => ({
+                          ...p,
+                          lessons: p.lessons.map((l, i) =>
+                            i === editingLessonIdx
+                              ? {
+                                  ...l,
+                                  thumbnailPosition: e.target
+                                    .value as VideoThumbnailPosition,
+                                }
+                              : l
+                          ),
+                        }))
+                      }
+                    >
+                      <option value="center">Framing: Center</option>
+                      <option value="top">Framing: Top</option>
+                      <option value="bottom">Framing: Bottom</option>
+                    </select>
+                  </div>
+                )}
+              </div>
               <label className="grid gap-1">
                 <span className="cb-faint text-xs font-semibold">Summary</span>
                 <textarea
@@ -6325,6 +6809,20 @@ export function CorbelAdminDashboard({
             </>
           )}
         </Sheet>
+
+        {/* FIRST-TIME ADMIN GUIDED ONBOARDING TOUR */}
+        <AdminOnboardingTour
+          open={tourOpen}
+          stepIndex={tourStep}
+          onStepChange={setTourStep}
+          onSkip={handleCompleteOrSkipTour}
+          onFinish={handleCompleteOrSkipTour}
+          onNavigateView={(targetView) => {
+            if (targetView in PAGES) {
+              go(targetView as ViewId);
+            }
+          }}
+        />
 
         {/* EXECUTIVE ANALYTICS PDF REPORT MODAL */}
         <AnalyticsReportModal

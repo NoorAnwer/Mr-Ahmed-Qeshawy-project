@@ -12,6 +12,8 @@ import {
   Loader2,
   Tag,
   MapPin,
+  ArrowLeft,
+  Unlock,
 } from 'lucide-react';
 import {
   CheckoutPlan,
@@ -54,6 +56,10 @@ import {
 } from '../lib/currencyConverter';
 import { SafeImage } from './MotionPrimitives';
 import { RegionalCurrencyBar } from './RegionalCurrencyBar';
+import {
+  loadStudentPortalState,
+  unlockCoursesAfterPayment,
+} from '../lib/studentPortal';
 
 /* ============================================================================
    1. INSTANT SELF-SERVE CHECKOUT MODAL
@@ -63,6 +69,8 @@ interface CheckoutModalProps {
   currency: CurrencyCode;
   onCurrencyChange: (c: CurrencyCode) => void;
   onClose: () => void;
+  paidCourseContext?: { paidCourseId: string; title: string } | null;
+  onEnterUnlockedCourses?: (primaryCourseId?: string) => void;
 }
 
 export function CheckoutModal({
@@ -70,6 +78,8 @@ export function CheckoutModal({
   currency,
   onCurrencyChange,
   onClose,
+  paidCourseContext = null,
+  onEnterUnlockedCourses,
 }: CheckoutModalProps) {
   const { content } = useSiteContent();
   const [fullName, setFullName] = useState('');
@@ -86,6 +96,7 @@ export function CheckoutModal({
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [orderSyncStatus, setOrderSyncStatus] = useState<'synced' | 'local' | null>(null);
   const [invoiceDownloaded, setInvoiceDownloaded] = useState(false);
+  const [unlockedPrimaryCourseId, setUnlockedPrimaryCourseId] = useState<string>('growth-masterclass');
   const [buyerLocation, setBuyerLocation] = useState<string>(() =>
     inferBuyerLocationFromCurrency(currency)
   );
@@ -263,6 +274,17 @@ export function CheckoutModal({
       trafficSource,
     });
 
+    const unlockResult = unlockCoursesAfterPayment(loadStudentPortalState(), {
+      planId: plan.id,
+      paidCourseId: paidCourseContext?.paidCourseId,
+      paidCourseTitle: paidCourseContext?.title || plan.name,
+      linkedCheckoutPlanId: plan.id,
+      studentName: orderRecord.fullName,
+      studentEmail: orderRecord.email,
+      orderId,
+    });
+    setUnlockedPrimaryCourseId(unlockResult.primaryCourseId);
+
     setOrderSyncStatus(syncResult.saved ? 'synced' : 'local');
     setConfirmedOrder(orderRecord);
     setSubmittingOrder(false);
@@ -428,7 +450,28 @@ export function CheckoutModal({
               </p>
             )}
 
+            <div className="mt-4 flex items-center justify-center gap-2 rounded-2xl border border-[#10B981]/35 bg-[#10B981]/10 px-4 py-2.5 text-xs font-bold text-[#059669]">
+              <Unlock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>تم فتح الكورس وتفعيله مباشرة في بروفايلك التدريبي!</span>
+            </div>
+
             <div className="mt-5 flex flex-col gap-2.5">
+              {onEnterUnlockedCourses && (
+                <button
+                  type="button"
+                  data-testid="checkout-enter-unlocked-course-btn"
+                  onClick={() => {
+                    onClose();
+                    onEnterUnlockedCourses(unlockedPrimaryCourseId);
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#10B981] px-5 py-3.5 text-sm font-extrabold text-[#041310] shadow-md transition-all hover:brightness-105 cursor-pointer"
+                >
+                  <Unlock className="h-4 w-4" aria-hidden="true" />
+                  <span>الدخول إلى الكورس المفتوح الآن</span>
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={handleDownloadInvoice}
@@ -449,7 +492,7 @@ export function CheckoutModal({
                     currency: confirmedOrder.currency,
                   })
                 }
-                className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#10B981] px-5 py-3 text-sm font-bold text-[#0F172A] transition-colors hover:bg-[#059669] hover:text-white"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-[#10B981]/45 bg-emerald-50 px-5 py-2.5 text-xs font-bold text-[#059669] transition-colors hover:bg-[#10B981] hover:text-[#041310]"
               >
                 <MessageCircle className="h-4 w-4" aria-hidden="true" />
                 <span>تأكيد الطلب وتفعيل الوصول عبر واتساب</span>

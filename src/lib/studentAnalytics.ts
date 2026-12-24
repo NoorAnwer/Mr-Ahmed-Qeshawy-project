@@ -171,3 +171,137 @@ export function areCourseAssignmentsCompleted(
   if (courseAsgns.length === 0) return true;
   return courseAsgns.every((a) => a.status === 'approved' || a.status === 'submitted');
 }
+
+export const VELOCITY_TARGET_STORAGE_KEY = 'qeshawy_student_velocity_target_v1';
+export const DEFAULT_VELOCITY_TARGET = 3.0;
+export const MIN_VELOCITY_TARGET = 0.5;
+export const MAX_VELOCITY_TARGET = 12.0;
+
+export type VelocityPaceStatus = 'completed' | 'ahead' | 'on-track' | 'behind';
+
+export interface ProjectedCompletionForecast {
+  remainingModules: number;
+  targetVelocityPerWeek: number;
+  currentVelocityPerWeek: number;
+  isCompleted: boolean;
+  weeksRemainingAtTarget: number;
+  daysRemainingAtTarget: number;
+  projectedDateIso: string;
+  projectedDateLabelAr: string;
+  paceStatus: VelocityPaceStatus;
+  paceGapPerWeek: number;
+}
+
+const ARABIC_MONTHS = [
+  'يناير',
+  'فبراير',
+  'مارس',
+  'أبريل',
+  'مايو',
+  'يونيو',
+  'يوليو',
+  'أغسطس',
+  'سبتمبر',
+  'أكتوبر',
+  'نوفمبر',
+  'ديسمبر',
+];
+
+/**
+ * Clamps and normalizes a student's custom weekly learning velocity target
+ * to 0.5-lesson increments within [MIN_VELOCITY_TARGET, MAX_VELOCITY_TARGET].
+ */
+export function clampVelocityTarget(raw: number): number {
+  if (!Number.isFinite(raw)) return DEFAULT_VELOCITY_TARGET;
+  const clamped = Math.min(MAX_VELOCITY_TARGET, Math.max(MIN_VELOCITY_TARGET, raw));
+  return Number((Math.round(clamped * 2) / 2).toFixed(1));
+}
+
+export function loadSavedVelocityTarget(): number {
+  if (typeof window === 'undefined') return DEFAULT_VELOCITY_TARGET;
+  try {
+    const raw = window.localStorage.getItem(VELOCITY_TARGET_STORAGE_KEY);
+    if (!raw) return DEFAULT_VELOCITY_TARGET;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? clampVelocityTarget(parsed) : DEFAULT_VELOCITY_TARGET;
+  } catch {
+    return DEFAULT_VELOCITY_TARGET;
+  }
+}
+
+export function saveVelocityTarget(target: number): number {
+  const normalized = clampVelocityTarget(target);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(VELOCITY_TARGET_STORAGE_KEY, String(normalized));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return normalized;
+}
+
+/**
+ * Computes projected completion date and pace comparison against the student's
+ * customized weekly learning velocity target.
+ */
+export function computeProjectedCompletion(params: {
+  totalCompletedModules: number;
+  totalModules: number;
+  targetVelocityPerWeek: number;
+  currentVelocityPerWeek: number;
+  referenceDate?: Date;
+}): ProjectedCompletionForecast {
+  const target = clampVelocityTarget(params.targetVelocityPerWeek);
+  const current = Math.max(0, Number(params.currentVelocityPerWeek.toFixed(1)));
+  const remainingModules = Math.max(
+    0,
+    Math.round(params.totalModules) - Math.round(params.totalCompletedModules)
+  );
+  const baseDate = params.referenceDate ? new Date(params.referenceDate.getTime()) : new Date();
+  const isCompleted = remainingModules === 0;
+
+  const weeksRemainingAtTarget = isCompleted
+    ? 0
+    : Number((remainingModules / target).toFixed(1));
+  const daysRemainingAtTarget = isCompleted
+    ? 0
+    : Math.max(1, Math.ceil((remainingModules / target) * 7));
+
+  const projected = new Date(baseDate.getTime());
+  projected.setUTCDate(projected.getUTCDate() + daysRemainingAtTarget);
+
+  const yyyy = projected.getUTCFullYear();
+  const mm = String(projected.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(projected.getUTCDate()).padStart(2, '0');
+  const projectedDateIso = `${yyyy}-${mm}-${dd}`;
+  const projectedDateLabelAr = isCompleted
+    ? 'مكتمل بالكامل'
+    : `${projected.getUTCDate()} ${ARABIC_MONTHS[projected.getUTCMonth()]} ${yyyy}`;
+
+  const paceGapPerWeek = Number((current - target).toFixed(1));
+  let paceStatus: VelocityPaceStatus = 'on-track';
+  if (isCompleted) {
+    paceStatus = 'completed';
+  } else if (current >= target * 1.05) {
+    paceStatus = 'ahead';
+  } else if (current >= target * 0.88) {
+    paceStatus = 'on-track';
+  } else {
+    paceStatus = 'behind';
+  }
+
+  return {
+    remainingModules,
+    targetVelocityPerWeek: target,
+    currentVelocityPerWeek: current,
+    isCompleted,
+    weeksRemainingAtTarget,
+    daysRemainingAtTarget,
+    projectedDateIso,
+    projectedDateLabelAr,
+    paceStatus,
+    paceGapPerWeek,
+  };
+}
+

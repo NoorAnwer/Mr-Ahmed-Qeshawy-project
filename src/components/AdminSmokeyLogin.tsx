@@ -7,6 +7,7 @@ import {
   LogOut,
 } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
+import { useLanguage } from '../context/LanguageContext';
 import { sendAdminPasswordReset } from '../lib/firebase';
 import {
   mapFirebaseAuthErrorToArabic,
@@ -23,6 +24,32 @@ export interface AdminSmokeyLoginProps {
   onEnterPreview: () => void;
 }
 
+function mapFirebaseAuthError(err: unknown, isEn: boolean): string {
+  if (!isEn) return mapFirebaseAuthErrorToArabic(err);
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/user-disabled':
+      return 'This account has been disabled. Please contact the administrator.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'Incorrect email address or password.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a few minutes and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'The sign-in popup was closed before completing login.';
+    case 'auth/network-request-failed':
+      return 'Network connection error. Please check your internet and try again.';
+    default:
+      return 'Unable to sign in right now. Please try again.';
+  }
+}
+
 export function AdminSmokeyLogin({
   onBackToSite,
   onEnterPreview,
@@ -35,6 +62,7 @@ export function AdminSmokeyLogin({
     signInAdminWithEmail,
     signOut,
   } = useSiteContent();
+  const { isEn } = useLanguage();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -55,19 +83,35 @@ export function AdminSmokeyLogin({
     setInfoNotice(null);
 
     const validation = validateAdminLoginInput(email, password);
-    setFieldErrors(validation.errors);
-    if (!validation.valid) return;
+    if (!validation.valid) {
+      setFieldErrors(
+        isEn
+          ? {
+              email: validation.errors.email
+                ? 'Please enter a valid admin email address.'
+                : undefined,
+              password: validation.errors.password
+                ? 'Please enter a password (at least 6 characters).'
+                : undefined,
+            }
+          : validation.errors
+      );
+      return;
+    }
+    setFieldErrors({});
 
     setSubmittingEmail(true);
     try {
       const ok = await signInAdminWithEmail(email, password);
       if (!ok) {
         setFormError(
-          'تم تسجيل الدخول، ولكن هذا البريد غير مُدرج ضمن حسابات إدارة مختبر القيشاوي المعتمدة.'
+          isEn
+            ? 'Signed in successfully, but this email is not listed among authorized Qeshawy admin accounts.'
+            : 'تم تسجيل الدخول، ولكن هذا البريد غير مُدرج ضمن حسابات إدارة مختبر القيشاوي المعتمدة.'
         );
       }
     } catch (err) {
-      setFormError(mapFirebaseAuthErrorToArabic(err));
+      setFormError(mapFirebaseAuthError(err, isEn));
     } finally {
       setSubmittingEmail(false);
     }
@@ -81,11 +125,13 @@ export function AdminSmokeyLogin({
       const ok = await signInAdmin();
       if (!ok) {
         setFormError(
-          'تم فتح حساب Gmail بنجاح، ولكن هذا البريد غير مصرح له بصلاحيات المدرب / مدير النظام.'
+          isEn
+            ? 'Google sign-in succeeded, but this email does not have Trainer / Admin permissions.'
+            : 'تم فتح حساب Gmail بنجاح، ولكن هذا البريد غير مصرح له بصلاحيات المدرب / مدير النظام.'
         );
       }
     } catch (err) {
-      setFormError(mapFirebaseAuthErrorToArabic(err));
+      setFormError(mapFirebaseAuthError(err, isEn));
     } finally {
       setSubmittingGoogle(false);
     }
@@ -98,7 +144,9 @@ export function AdminSmokeyLogin({
     if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) {
       setFieldErrors((prev) => ({
         ...prev,
-        email: 'أدخل بريدك الإلكتروني أولاً لإرسال رابط استعادة كلمة المرور.',
+        email: isEn
+          ? 'Enter your email address first to receive a password reset link.'
+          : 'أدخل بريدك الإلكتروني أولاً لإرسال رابط استعادة كلمة المرور.',
       }));
       return;
     }
@@ -106,10 +154,12 @@ export function AdminSmokeyLogin({
     try {
       await sendAdminPasswordReset(trimmed);
       setInfoNotice(
-        `تم إرسال رابط إعادة تعيين كلمة المرور إلى ${trimmed} (تحقق من البريد الوارد أو الرسائل غير المرغوب فيها).`
+        isEn
+          ? `A password reset link has been sent to ${trimmed} (check your inbox or spam folder).`
+          : `تم إرسال رابط إعادة تعيين كلمة المرور إلى ${trimmed} (تحقق من البريد الوارد أو الرسائل غير المرغوب فيها).`
       );
     } catch (err) {
-      setFormError(mapFirebaseAuthErrorToArabic(err));
+      setFormError(mapFirebaseAuthError(err, isEn));
     } finally {
       setResettingPassword(false);
     }
@@ -125,11 +175,23 @@ export function AdminSmokeyLogin({
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           <div className="space-y-2">
             <p>
-              أنت مسجّل حالياً بحساب{' '}
-              <span dir="ltr" className="font-mono-num font-semibold">
-                {user.email}
-              </span>{' '}
-              وهو غير مضاف كمدير نظام.
+              {isEn ? (
+                <>
+                  You are currently signed in as{' '}
+                  <span dir="ltr" className="font-mono-num font-semibold">
+                    {user.email}
+                  </span>
+                  , which does not have admin privileges.
+                </>
+              ) : (
+                <>
+                  أنت مسجّل حالياً بحساب{' '}
+                  <span dir="ltr" className="font-mono-num font-semibold">
+                    {user.email}
+                  </span>{' '}
+                  وهو غير مضاف كمدير نظام.
+                </>
+              )}
             </p>
             <button
               type="button"
@@ -137,7 +199,9 @@ export function AdminSmokeyLogin({
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 font-semibold transition hover:bg-amber-500/25"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>تسجيل الخروج وتبديل الحساب</span>
+              <span>
+                {isEn ? 'Sign Out & Switch Account' : 'تسجيل الخروج وتبديل الحساب'}
+              </span>
             </button>
           </div>
         </div>
@@ -149,15 +213,23 @@ export function AdminSmokeyLogin({
       <AuthSplitCard
         testId="admin-smokey-login"
         variant="page"
-        kicker="QESHAWY · TRAINER & ADMIN STUDIO"
-        heading="بوابة المدرب والإدارة"
-        subtitle="سجّل الدخول بحساب Gmail المعتمد لإدارة دبلومة المسوق الذكي والأسعار والعملاء وتحليلات السوشيال"
-        googleLabel="الدخول عبر Gmail"
+        kicker={
+          isEn
+            ? 'QESHAWY · TRAINER & ADMIN STUDIO'
+            : 'القيشاوي · استوديو المدرب والإدارة'
+        }
+        heading={isEn ? 'Trainer & Admin Portal' : 'بوابة المدرب والإدارة'}
+        subtitle={
+          isEn
+            ? 'Sign in with your authorized Google account to manage the Smart Marketer Diploma, pricing, leads, and social analytics.'
+            : 'سجّل الدخول بحساب Gmail المعتمد لإدارة دبلومة المسوق الذكي والأسعار والعملاء وتحليلات السوشيال'
+        }
+        googleLabel={isEn ? 'Continue with Google' : 'الدخول عبر Gmail'}
         googleLoading={submittingGoogle}
         googleDisabled={submittingEmail || !authReady}
         googleTestId="admin-google-signin"
         onGoogleClick={handleGoogleSignIn}
-        secondaryActionLabel="معاينة بوضع القراءة"
+        secondaryActionLabel={isEn ? 'Preview Read-Only' : 'معاينة بوضع القراءة'}
         secondaryActionIcon={
           <Eye className="h-4 w-4 text-[#029CE2]" aria-hidden="true" />
         }
@@ -167,26 +239,39 @@ export function AdminSmokeyLogin({
         errorBanner={formError}
         errorBannerTestId="admin-login-error"
         infoBanner={infoNotice}
-        showcaseKicker="SPECIAL COURSE · MODERN GROWTH LAB"
-        showcaseLine1="فكّر أسرع،"
-        showcaseLine2="وابنِ بدقة."
-        showcaseSubcopy="تحكّم كامل في 10 أجزاء و107 دروس، أكواد الخصم والتسويق بالعمولة، وبيانات المتدربين من مكان واحد."
-        showcaseCtaLabel="العودة إلى الموقع الرئيسي"
+        showcaseKicker={
+          isEn
+            ? 'SPECIAL COURSE · MODERN GROWTH LAB'
+            : 'أكاديمية سبيشيال كورس · مختبر النمو الحديث'
+        }
+        showcaseLine1={isEn ? 'Think faster,' : 'فكّر أسرع،'}
+        showcaseLine2={isEn ? 'build with precision.' : 'وابنِ بدقة.'}
+        showcaseSubcopy={
+          isEn
+            ? 'Full control over 10 modules and 107 lessons, discount & affiliate codes, and student records in one place.'
+            : 'تحكّم كامل في 10 أجزاء و107 دروس، أكواد الخصم والتسويق بالعمولة، وبيانات المتدربين من مكان واحد.'
+        }
+        showcaseCtaLabel={isEn ? 'Back to Main Website' : 'العودة إلى الموقع الرئيسي'}
         showcaseCtaIcon={
-          <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <ArrowRight
+            className={`h-4 w-4 shrink-0 ${isEn ? 'rotate-180' : ''}`}
+            aria-hidden="true"
+          />
         }
         onShowcaseCtaClick={onBackToSite}
         formContent={
           !authReady ? (
             <div className="flex flex-col items-center justify-center gap-3 py-10 text-black/60 dark:text-white/60">
               <Loader2 className="h-7 w-7 animate-spin text-[#029CE2]" aria-hidden="true" />
-              <p className="text-sm">جارٍ التحقق من جلسة الإدارة…</p>
+              <p className="text-sm">
+                {isEn ? 'Verifying admin session…' : 'جارٍ التحقق من جلسة الإدارة…'}
+              </p>
             </div>
           ) : (
             <form onSubmit={handleEmailSubmit} noValidate className="space-y-4">
               <SplitFieldBox
                 id="admin_floating_email"
-                label="بريد الإدارة"
+                label={isEn ? 'Admin Email' : 'بريد الإدارة'}
                 type="email"
                 dir="ltr"
                 autoComplete="email"
@@ -204,7 +289,7 @@ export function AdminSmokeyLogin({
 
               <SplitFieldBox
                 id="admin_floating_password"
-                label="كلمة المرور"
+                label={isEn ? 'Password' : 'كلمة المرور'}
                 type="password"
                 dir="ltr"
                 autoComplete="current-password"
@@ -225,7 +310,9 @@ export function AdminSmokeyLogin({
                   checked={rememberSession}
                   onChange={setRememberSession}
                 >
-                  إبقاء جلسة المدرب مفعّلة على هذا الجهاز
+                  {isEn
+                    ? 'Keep trainer session active on this device'
+                    : 'إبقاء جلسة المدرب مفعّلة على هذا الجهاز'}
                 </SplitCheckboxLine>
 
                 <button
@@ -235,8 +322,12 @@ export function AdminSmokeyLogin({
                   className="cursor-pointer text-xs font-semibold text-[#029CE2] transition hover:underline disabled:opacity-60 dark:text-[#38BDF8]"
                 >
                   {resettingPassword
-                    ? 'جارٍ الإرسال…'
-                    : 'نسيت كلمة المرور؟'}
+                    ? isEn
+                      ? 'Sending…'
+                      : 'جارٍ الإرسال…'
+                    : isEn
+                      ? 'Forgot password?'
+                      : 'نسيت كلمة المرور؟'}
                 </button>
               </div>
 
@@ -249,10 +340,12 @@ export function AdminSmokeyLogin({
                 {submittingEmail ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>جارٍ تسجيل الدخول…</span>
+                    <span>{isEn ? 'Signing in…' : 'جارٍ تسجيل الدخول…'}</span>
                   </>
                 ) : (
-                  <span>تسجيل الدخول إلى لوحة التحكم</span>
+                  <span>
+                    {isEn ? 'Sign In to Admin Dashboard' : 'تسجيل الدخول إلى لوحة التحكم'}
+                  </span>
                 )}
               </button>
             </form>
@@ -260,9 +353,15 @@ export function AdminSmokeyLogin({
         }
         footerSlot={
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/10 pt-4 text-[11px] text-black/50 dark:border-white/10 dark:text-white/50">
-            <span>مع القيشاوي… التسويق أسهل لما تمشيه صح</span>
+            <span>
+              {isEn
+                ? 'With Qeshawy… marketing is easier when done right'
+                : 'مع القيشاوي… التسويق أسهل لما تمشيه صح'}
+            </span>
             <span dir="ltr" className="font-mono-num">
-              Cairo · Riyadh · Dubai · © 2026 Qeshawy
+              {isEn
+                ? 'Cairo · Riyadh · Dubai · © 2026 Qeshawy'
+                : 'القاهرة · الرياض · دبي · © 2026 القيشاوي'}
             </span>
           </div>
         }

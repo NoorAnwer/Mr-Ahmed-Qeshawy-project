@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, Mail, MessageCircle, Phone } from 'lucide-react';
 import { useSiteContent } from '../context/SiteContentContext';
+import { useLanguage } from '../context/LanguageContext';
+import { localizeDigits } from '../lib/domLanguageEnforcer';
 import { sanitizeUrl } from '../lib/siteContent';
 import { isValidEmail } from '../lib/pricing';
 import { buildWhatsAppUrl, getStoredUtmParams, trackEvent } from '../lib/tracking';
@@ -50,6 +52,7 @@ export function SiteFooter({
   siteTheme = 'light',
 }: SiteFooterProps) {
   const { content } = useSiteContent();
+  const { isEn, lang } = useLanguage();
   const socialLinks = content.social.links;
   const [clocks, setClocks] = useState(getCityTimes);
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -71,7 +74,11 @@ export function SiteFooter({
   const handleNewsletterSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValidEmail(newsletterEmail)) {
-      setNewsletterError('يرجى إدخال بريد إلكتروني صحيح للاشتراك في النشرة.');
+      setNewsletterError(
+        isEn
+          ? 'Please enter a valid email address to subscribe.'
+          : 'يرجى إدخال بريد إلكتروني صحيح للاشتراك في النشرة.'
+      );
       return;
     }
     setNewsletterError('');
@@ -93,13 +100,19 @@ export function SiteFooter({
         altimeter
         height="720px"
         sceneMinHeight="230px"
-        name="Qeshawy · م. أحمد القيشاوي"
+        name={isEn ? 'Qeshawy · Eng. Ahmed Qeshawy' : 'القيشاوي · م. أحمد القيشاوي'}
         brandHref={activePath}
-        tagline="مختبر النمو الحديث • Special Course Academy — مع القيشاوي… التسويق أسهل لما تمشيه صح. كورسات تطبيقية بالأدوات والمهام المقيّمة واستشارات مكاتب PMO في القاهرة والرياض ودبي."
+        tagline={
+          isEn
+            ? content.general.copyOverrides?.footerTaglineEn ||
+              'Modern Growth Lab • Special Course Academy — With Qeshawy, marketing becomes effortless when engineered right. Applied courses with calculators, rubric-graded tasks, and PMO consulting across Cairo, Riyadh & Dubai.'
+            : content.general.copyOverrides?.footerTaglineAr ||
+              'مختبر النمو الحديث • أكاديمية الكورسات المتخصصة — مع القيشاوي… التسويق أسهل لما تمشيه صح. كورسات تطبيقية بالأدوات والمهام المقيّمة واستشارات مكاتب إدارة المشاريع في القاهرة والرياض ودبي.'
+        }
         topStrip={
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-xs">
             <div
-              className={`flex items-center justify-between sm:border-l sm:pl-5 ${
+              className={`flex items-center justify-between sm:border-e sm:pe-5 ${
                 isDark ? 'sm:border-slate-800' : 'sm:border-slate-200'
               }`}
             >
@@ -109,7 +122,7 @@ export function SiteFooter({
                 }`}
               >
                 <Clock className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
-                <span>القاهرة (EET)</span>
+                <span>{isEn ? 'Cairo (EET)' : 'القاهرة (EET)'}</span>
               </span>
               <span
                 dir="ltr"
@@ -117,11 +130,11 @@ export function SiteFooter({
                   isDark ? 'text-slate-100' : 'text-[#0F172A]'
                 }`}
               >
-                {clocks.cairo}
+                {localizeDigits(clocks.cairo, lang)}
               </span>
             </div>
             <div
-              className={`flex items-center justify-between sm:border-l sm:pl-5 ${
+              className={`flex items-center justify-between sm:border-e sm:pe-5 ${
                 isDark ? 'sm:border-slate-800' : 'sm:border-slate-200'
               }`}
             >
@@ -131,7 +144,7 @@ export function SiteFooter({
                 }`}
               >
                 <Clock className="h-3.5 w-3.5 text-[#029CE2]" aria-hidden="true" />
-                <span>الرياض (AST)</span>
+                <span>{isEn ? 'Riyadh (AST)' : 'الرياض (AST)'}</span>
               </span>
               <span
                 dir="ltr"
@@ -139,7 +152,7 @@ export function SiteFooter({
                   isDark ? 'text-slate-100' : 'text-[#0F172A]'
                 }`}
               >
-                {clocks.riyadh}
+                {localizeDigits(clocks.riyadh, lang)}
               </span>
             </div>
             <div className="flex items-center justify-between">
@@ -149,7 +162,7 @@ export function SiteFooter({
                 }`}
               >
                 <Clock className="h-3.5 w-3.5 text-[#10B981]" aria-hidden="true" />
-                <span>دبي (GST)</span>
+                <span>{isEn ? 'Dubai (GST)' : 'دبي (GST)'}</span>
               </span>
               <span
                 dir="ltr"
@@ -157,7 +170,7 @@ export function SiteFooter({
                   isDark ? 'text-slate-100' : 'text-[#0F172A]'
                 }`}
               >
-                {clocks.dubai}
+                {localizeDigits(clocks.dubai, lang)}
               </span>
             </div>
           </div>
@@ -209,62 +222,78 @@ export function SiteFooter({
         columns={
           [
             {
-              title: 'الصفحات الرئيسية',
+              title: isEn ? 'Main Pages' : 'الصفحات الرئيسية',
               links: [
                 {
-                  label: 'الكورسات ودبلومة المسوق الذكي',
+                  label: isEn
+                    ? 'Courses & Smart Marketer Diploma'
+                    : 'الكورسات ودبلومة المسوق الذكي',
                   onClick: () => onNavigate('/'),
-                  badge: activePath === '/' ? 'الحالية' : '107 دروس',
+                  badge:
+                    activePath === '/'
+                      ? isEn
+                        ? 'Current'
+                        : 'الحالية'
+                      : isEn
+                        ? '107 Lessons'
+                        : '107 دروس',
                 },
                 {
-                  label: 'عن م. أحمد القيشاوي',
+                  label: isEn ? 'About Eng. Ahmed Qeshawy' : 'عن م. أحمد القيشاوي',
                   onClick: () => onNavigate('/about'),
-                  badge: activePath === '/about' ? 'الحالية' : undefined,
+                  badge:
+                    activePath === '/about'
+                      ? isEn
+                        ? 'Current'
+                        : 'الحالية'
+                      : undefined,
                 },
                 {
-                  label: 'بروفايل ولوحة الطالب',
+                  label: isEn ? 'Student Profile & Portal' : 'بروفايل ولوحة الطالب',
                   onClick: () => onNavigate('/student'),
                 },
                 {
-                  label: 'الباقات والأسعار',
+                  label: isEn ? 'Plans & Pricing' : 'الباقات والأسعار',
                   onClick: () => onNavigate('/#pricing'),
                 },
                 {
-                  label: 'الأسئلة الشائعة',
+                  label: isEn ? 'FAQ' : 'الأسئلة الشائعة',
                   onClick: () => onNavigate('/#faq'),
                 },
               ],
             },
             {
-              title: 'الخبرة والاستشارات',
+              title: isEn ? 'Advisory & Consulting' : 'الخبرة والاستشارات',
               links: [
                 {
-                  label: 'الاعتمادات والشهادات',
+                  label: isEn ? 'Credentials & Accreditations' : 'الاعتمادات والشهادات',
                   onClick: () => onNavigate('/about#about'),
                 },
                 {
-                  label: 'نتائج العملاء وآراء المتدربين',
+                  label: isEn
+                    ? 'Client Results & Student Reviews'
+                    : 'نتائج العملاء وآراء المتدربين',
                   onClick: () => onNavigate('/about#student-reviews'),
                 },
                 {
-                  label: 'تأسيس مكاتب PMO',
+                  label: isEn ? 'PMO Setup & Governance' : 'تأسيس مكاتب PMO',
                   onClick: () => onOpenConsult('تأسيس PMO'),
                 },
                 {
-                  label: 'تدقيق تسويقي للشركات',
+                  label: isEn ? 'Corporate Marketing Audit' : 'تدقيق تسويقي للشركات',
                   onClick: () => onOpenConsult('تدقيق تسويقي'),
                 },
               ],
             },
             {
-              title: 'المحتوى والتواصل',
+              title: isEn ? 'Content & Contact' : 'المحتوى والتواصل',
               links: [
                 {
-                  label: 'قصة م. أحمد القيشاوي',
+                  label: isEn ? 'Eng. Ahmed Qeshawy Story' : 'قصة م. أحمد القيشاوي',
                   onClick: () => onNavigate('/about#qeshawy-story'),
                 },
                 {
-                  label: 'قناة يوتيوب (@qeshawy)',
+                  label: isEn ? 'YouTube Channel (@qeshawy)' : 'قناة يوتيوب (@qeshawy)',
                   href: sanitizeUrl(
                     content.videos.youtubeChannelUrl,
                     'https://youtube.com/@qeshawy'
@@ -272,11 +301,13 @@ export function SiteFooter({
                   external: true,
                 },
                 {
-                  label: 'حاسبة ROAS و CAC التفاعلية',
+                  label: isEn
+                    ? 'Interactive ROAS & CAC Calculator'
+                    : 'حاسبة ROAS و CAC التفاعلية',
                   onClick: () => onNavigate('/#tools-lab'),
                 },
                 {
-                  label: 'تواصل عبر واتساب',
+                  label: isEn ? 'WhatsApp Direct' : 'تواصل عبر واتساب',
                   href: `https://wa.me/${waDigits}`,
                   external: true,
                 },
@@ -298,14 +329,18 @@ export function SiteFooter({
                   isDark ? 'text-slate-100' : 'text-[#0F172A]'
                 }`}
               >
-                النشرة الأسبوعية لمختبر النمو الحديث
+                {isEn
+                  ? 'Modern Growth Lab Weekly Brief'
+                  : 'النشرة الأسبوعية لمختبر النمو الحديث'}
               </p>
               <p
                 className={`mt-0.5 text-xs ${
                   isDark ? 'text-slate-300' : 'text-[#475569]'
                 }`}
               >
-                دراسة حالة حقيقية أو أداة تنفيذ مجانية كل أسبوع من أسواق القاهرة والرياض ودبي.
+                {isEn
+                  ? 'One verified case study or free execution template every week from Cairo, Riyadh & Dubai.'
+                  : 'دراسة حالة حقيقية أو أداة تنفيذ مجانية كل أسبوع من أسواق القاهرة والرياض ودبي.'}
               </p>
             </div>
             {newsletterSuccess ? (
@@ -317,7 +352,9 @@ export function SiteFooter({
                     : 'border-emerald-200 bg-emerald-50 text-[#059669]'
                 }`}
               >
-                تم تسجيل بريدك بنجاح في النشرة الأسبوعية.
+                {isEn
+                  ? 'Your email has been subscribed to the weekly brief.'
+                  : 'تم تسجيل بريدك بنجاح في النشرة الأسبوعية.'}
               </p>
             ) : (
               <form
@@ -326,7 +363,7 @@ export function SiteFooter({
                 className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center"
               >
                 <label htmlFor="newsletter-email" className="sr-only">
-                  البريد الإلكتروني للنشرة
+                  {isEn ? 'Newsletter Email' : 'البريد الإلكتروني للنشرة'}
                 </label>
                 <div className="flex flex-col">
                   <input
@@ -361,16 +398,22 @@ export function SiteFooter({
                       : 'bg-[#0F172A] text-white hover:bg-[#029CE2]'
                   }`}
                 >
-                  انضمام للنشرة
+                  {isEn ? 'Subscribe' : 'انضمام للنشرة'}
                 </button>
               </form>
             )}
           </div>
         }
-        copyright="© 2026 Qeshawy — مختبر النمو الحديث • Special Course Academy. جميع الحقوق محفوظة."
+        copyright={
+          isEn
+            ? content.general.copyOverrides?.footerCopyrightEn ||
+              '© 2026 Qeshawy — Modern Growth Lab • Special Course Academy. All rights reserved.'
+            : content.general.copyOverrides?.footerCopyrightAr ||
+              '© 2026 القيشاوي — مختبر النمو الحديث • أكاديمية الكورسات المتخصصة. جميع الحقوق محفوظة.'
+        }
         credit={{
-          prefix: 'القيادة. والأثر —',
-          label: 'القاهرة · الرياض · دبي',
+          prefix: isEn ? 'Leadership. And Impact —' : 'القيادة. والأثر —',
+          label: isEn ? 'Cairo · Riyadh · Dubai' : 'القاهرة · الرياض · دبي',
           href: activePath,
         }}
       />
@@ -378,18 +421,24 @@ export function SiteFooter({
       {/* Floating WhatsApp Button (rests flush left at scroll=0, smoothly glides beside Back-to-Top once visible) */}
       <a
         href={buildWhatsAppUrl(
-          'مرحباً م. أحمد القيشاوي، أرغب في الاستفسار عن استشارات الشركات (PMO) أو دبلومة المسوق الذكي.',
+          isEn
+            ? 'Hello Eng. Ahmed Qeshawy, I would like to inquire about Corporate PMO Consulting or the Smart Marketer Diploma.'
+            : 'مرحباً م. أحمد القيشاوي، أرغب في الاستفسار عن استشارات الشركات (PMO) أو دبلومة المسوق الذكي.',
           getStoredUtmParams()
         )}
         target="_blank"
         rel="noopener noreferrer"
         onClick={() => trackEvent('ContactWhatsApp', { source: 'floating_pmo_button' })}
-        aria-label="استشارات PMO عبر واتساب"
-        title="استشارات PMO عبر واتساب"
-        className="qeshawy-wa-fab fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-[max(1.5rem,env(safe-area-inset-left))] z-40 hidden h-[52px] sm:inline-flex items-center gap-2 rounded-full bg-[#029CE2] px-4 text-xs font-bold text-white shadow-[0_10px_26px_-10px_rgba(2,156,226,0.65)] hover:bg-[#0284C7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#029CE2]"
+        aria-label={isEn ? 'PMO Consulting via WhatsApp' : 'استشارات PMO عبر واتساب'}
+        title={isEn ? 'PMO Consulting via WhatsApp' : 'استشارات PMO عبر واتساب'}
+        className={`qeshawy-wa-fab fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] ${
+          isEn
+            ? 'right-[max(1.5rem,env(safe-area-inset-right))]'
+            : 'left-[max(1.5rem,env(safe-area-inset-left))]'
+        } z-50 hidden h-[52px] sm:inline-flex items-center gap-2 rounded-full bg-[#029CE2] px-4 text-xs font-bold text-white shadow-[0_10px_26px_-10px_rgba(2,156,226,0.65)] hover:bg-[#0284C7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#029CE2]`}
       >
         <MessageCircle className="h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-        <span className="whitespace-nowrap">واتساب</span>
+        <span className="whitespace-nowrap">{isEn ? 'WhatsApp' : 'واتساب'}</span>
       </a>
     </>
   );

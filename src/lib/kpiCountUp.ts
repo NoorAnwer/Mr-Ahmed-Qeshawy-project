@@ -175,3 +175,47 @@ export function formatKpiIndex(index: number): string {
   const safe = Math.max(0, Math.floor(index)) + 1;
   return String(safe).padStart(2, '0');
 }
+
+export interface HeroSuccessMetricSpec extends KpiCounterSpec {
+  accentColor: 'emerald' | 'sky' | 'amber';
+  badgeTag: string;
+}
+
+/**
+ * Deterministic Student Success Metric Badges rendered inside the Courses Hero banner
+ * with staggered IntersectionObserver count-up animations.
+ */
+export const COURSES_HERO_SUCCESS_METRICS: HeroSuccessMetricSpec[] = [
+  {
+    id: 'active-learners',
+    target: 540,
+    suffix: '+',
+    decimals: 0,
+    label: 'متدرب نشط',
+    sublabel: 'في القاهرة والرياض ودبي',
+    badgeTag: 'Active Learners',
+    accentColor: 'emerald',
+  },
+  {
+    id: 'completion-rate',
+    target: 94,
+    suffix: '%',
+    decimals: 0,
+    label: 'معدل إكمال المسارات',
+    sublabel: 'بالتكليفات التطبيقية المقيّمة',
+    badgeTag: 'Completion Rate',
+    accentColor: 'sky',
+  },
+  {
+    id: 'salary-growth',
+    target: 42,
+    prefix: '+',
+    suffix: '%',
+    decimals: 0,
+    label: 'متوسط نمو الدخل والرواتب',
+    sublabel: 'خلال 6 أشهر بعد التخرج',
+    badgeTag: 'Avg. Salary Growth',
+    accentColor: 'amber',
+  },
+];
+

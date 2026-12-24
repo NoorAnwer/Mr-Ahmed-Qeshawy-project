@@ -93,6 +93,7 @@ interface InteractiveToolsWorkbenchProps {
   activeTab: LabToolTab;
   onTabChange: (tab: LabToolTab) => void;
   onOpenCheckout: (planId: CheckoutPlan['id']) => void;
+  embedded?: boolean;
 }
 
 const LEAD_STORAGE_KEY = 'qeshawy_tool_lead_v1';
@@ -269,6 +270,7 @@ export function InteractiveToolsWorkbench({
   activeTab,
   onTabChange,
   onOpenCheckout,
+  embedded = false,
 }: InteractiveToolsWorkbenchProps) {
   const isDark = siteTheme === 'dark';
   const prefersReducedMotion = useReducedMotion();
@@ -757,12 +759,20 @@ export function InteractiveToolsWorkbench({
     Math.ceil((effectiveInput.adSpend * 1.4) / 1000) * 1000
   );
 
+  const WrapperTag = embedded ? 'div' : 'section';
+  const wrapperClass = embedded
+    ? 'scroll-mt-24'
+    : 'scroll-mt-24 border-b border-slate-200/80 bg-[#F8FAFC] py-16 lg:py-20';
+  const innerContainerClass = embedded
+    ? ''
+    : 'mx-auto max-w-7xl px-4 sm:px-6 lg:px-8';
+
   return (
-    <section
+    <WrapperTag
       id="tools-lab"
-      className="scroll-mt-24 border-b border-slate-200/80 bg-[#F8FAFC] py-16 lg:py-20"
+      className={wrapperClass}
     >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div className={innerContainerClass}>
         <BlurFadeIn>
           <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
             <div className="max-w-2xl">
@@ -2816,6 +2826,6 @@ export function InteractiveToolsWorkbench({
           </div>
         )}
       </div>
-    </section>
+    </WrapperTag>
   );
 }

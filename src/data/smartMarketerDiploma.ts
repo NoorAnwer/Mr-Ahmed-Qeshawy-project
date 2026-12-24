@@ -1,3 +1,5 @@
+import type { VideoThumbnailMode, VideoThumbnailPosition } from '../lib/videoThumbnail';
+
 export type LessonStatus =
   | 'planned'
   | 'scripted'
@@ -54,6 +56,9 @@ export interface Lesson {
   titleAr: string;
   durationMin: number;
   videoUrl: string;
+  thumbnailUrl?: string;
+  thumbnailMode?: VideoThumbnailMode;
+  thumbnailPosition?: VideoThumbnailPosition;
   isFreePreview: boolean;
   isPublished: boolean;
   status: LessonStatus;

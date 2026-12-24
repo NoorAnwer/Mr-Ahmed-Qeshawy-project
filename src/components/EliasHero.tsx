@@ -699,7 +699,7 @@ const InkSplash = ({ onOpen }: { onOpen: () => void }) => {
   return (
     <m.div
       aria-hidden="true"
-      className="ea-splash bg-ea-ink fixed top-0 left-0 z-50 flex h-svh w-full flex-col"
+      className="ea-splash bg-ea-ink fixed top-0 left-0 z-[70] flex h-svh w-full flex-col"
       style={{ maskImage, WebkitMaskImage: maskImage }}
       onPointerDown={open}
     >

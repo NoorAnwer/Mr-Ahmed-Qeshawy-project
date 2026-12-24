@@ -26,7 +26,20 @@ export interface DynamicFaqEntry {
   answer: string;
   topic: Exclude<FaqTopicId, 'all'>;
   topicLabelAr: string;
+  searchKeywords?: string[];
 }
+
+export interface FaqQuickKeyword {
+  id: 'billing' | 'curriculum' | 'certificate';
+  labelAr: string;
+  query: string;
+}
+
+export const FAQ_QUICK_KEYWORDS: FaqQuickKeyword[] = [
+  { id: 'billing', labelAr: 'الدفع والرسوم (Billing)', query: 'billing' },
+  { id: 'curriculum', labelAr: 'المنهج والأدوات (Curriculum)', query: 'curriculum' },
+  { id: 'certificate', labelAr: 'الشهادة والتحقق (Certificate)', query: 'certificate' },
+];
 
 const TOPIC_LABEL_MAP: Record<Exclude<FaqTopicId, 'all'>, string> = {
   curriculum: 'المنهج والأدوات',
@@ -34,6 +47,120 @@ const TOPIC_LABEL_MAP: Record<Exclude<FaqTopicId, 'all'>, string> = {
   certificate: 'التكليفات والشهادة',
   mentorship: 'البث والتوجيه',
 };
+
+const TOPIC_SEARCH_KEYWORDS: Record<Exclude<FaqTopicId, 'all'>, string[]> = {
+  curriculum: [
+    'curriculum',
+    'syllabus',
+    'modules',
+    'lessons',
+    'course',
+    'tools',
+    'templates',
+    'beginner',
+    'hours',
+    'roas',
+    'cac',
+    'kpi',
+    'منهج',
+    'محتوى',
+    'دروس',
+    'ادوات',
+    'قوالب',
+    'مبتدئين',
+  ],
+  enrollment: [
+    'billing',
+    'payment',
+    'payments',
+    'price',
+    'pricing',
+    'cost',
+    'fees',
+    'installment',
+    'installments',
+    'invoice',
+    'refund',
+    'subscription',
+    'access',
+    'instapay',
+    'vodafone',
+    'fawry',
+    'tabby',
+    'mada',
+    'دفع',
+    'سعر',
+    'اسعار',
+    'رسوم',
+    'تقسيط',
+    'فاتوره',
+    'اشتراك',
+  ],
+  certificate: [
+    'certificate',
+    'certification',
+    'credential',
+    'credentials',
+    'qr',
+    'verify',
+    'verification',
+    'assignment',
+    'assignments',
+    'rubric',
+    'capstone',
+    'pdf',
+    'شهاده',
+    'شهادات',
+    'كود',
+    'تحقق',
+    'تكليف',
+    'تكليفات',
+    'مهام',
+  ],
+  mentorship: [
+    'mentorship',
+    'mentor',
+    'coaching',
+    'live',
+    'session',
+    'sessions',
+    'youtube',
+    'pmo',
+    'consultation',
+    'بث',
+    'لايف',
+    'مباشر',
+    'توجيه',
+    'استشارات',
+  ],
+};
+
+function deriveEntrySearchKeywords(
+  question: string,
+  _answer: string,
+  topic: Exclude<FaqTopicId, 'all'>
+): string[] {
+  const qNorm = normalizeSearchText(question);
+  const base = new Set<string>(TOPIC_SEARCH_KEYWORDS[topic] ?? []);
+
+  if (/دفع|سعر|اسعار|رسوم|تقسيط|instapay|vodafone|fawry|tabby|mada|فاتوره|دولار|جنيه|ريال/.test(qNorm)) {
+    ['billing', 'payment', 'payments', 'invoice', 'pricing', 'installment', 'currency'].forEach((k) =>
+      base.add(k)
+    );
+  }
+  if (/شهاده|شهادات|قفل|مقفله|qsh|تحقق|كود|مقيمه|rubric/.test(qNorm)) {
+    ['certificate', 'credential', 'qr', 'verification', 'unlock', 'pdf'].forEach((k) =>
+      base.add(k)
+    );
+  }
+  if (/منهج|ادوات|قوالب|دروس|ساعه|مبتدئين|تحديثات|meta|tiktok|google/.test(qNorm)) {
+    ['curriculum', 'syllabus', 'modules', 'lessons', 'schedule', 'weekly'].forEach((k) =>
+      base.add(k)
+    );
+  }
+
+  return Array.from(base);
+}
 
 /**
  * Additional high-intent student course inquiries merged cleanly alongside CMS FAQs
@@ -67,6 +194,30 @@ export const EXTRA_STUDENT_COURSE_FAQS: Array<{
     answer:
       'تظهر تنبيهات البث المباشر تلقائياً أعلى بروفايل الطالب سواء للجلسات التفاعلية داخل المنصة أو البث المباشر على YouTube والسوشيال ميديا. وفي حال تعذّر حضورك المباشر، يُرفع تسجيل الجلسة مع ملخص الأسئلة داخل مسارك خلال 24 ساعة.',
     topic: 'mentorship',
+  },
+  {
+    question: 'كيف يمكن لأصحاب العمل التحقق من صحة شهادة Special Course وإضافتها على LinkedIn؟',
+    answer:
+      'تصدر كل شهادة تخرج برقم تسلسلي فريد بصيغة QSH-... ورمز تحقق فوري QR Code مطبوع على ملف PDF عالي الدقة باللغتين العربية والإنجليزية، ويمكن لأي شركة التحقق منها عبر نافذة التحقق الرسمية بالموقع وإضافتها مباشرة إلى LinkedIn.',
+    topic: 'certificate',
+  },
+  {
+    question: 'ماذا يحدث إذا لم أحصل على درجة الاجتياز في مشروع التخرج من المحاولة الأولى؟',
+    answer:
+      'تحصل على ملاحظات تفصيلية مكتوبة وفق معايير التقييم الأربعة مع فرصة إعادة تسليم التعديلات مجاناً خلال الدفعة حتى تجتاز نسبة 75% فما فوق وتُفتح شهادتك الموثقة تلقائياً داخل بروفايل الطالب.',
+    topic: 'certificate',
+  },
+  {
+    question: 'هل يتوفر نظام التقسيط أو دفع فاتورة رسمية للشركات والمؤسسات؟',
+    answer:
+      'نعم، يتوفر التقسيط الميسّر على 3 دفعات شهرية أو عبر Tabby في السعودية والإمارات، كما نوفر للشركات فواتير رسمية قابلة للتحميل الفوري بصيغة PDF مع باقات مقاعد جماعية للفرق.',
+    topic: 'enrollment',
+  },
+  {
+    question: 'متى يُفتح الكورس والدروس داخل حسابي بعد إتمام الدفع؟',
+    answer:
+      'فور تأكيد الدفع عبر البطاقة البنكية أو Apple Pay أو مدى أو InstaPay أو Vodafone Cash أو Fawry يُفتح الكورس وجميع دروسه وقوالبه تلقائياً داخل بروفايل الطالب (/student) لتبدأ التطبيق في نفس اللحظة.',
+    topic: 'enrollment',
   },
 ];
 
@@ -112,7 +263,7 @@ function makeFaqId(question: string, index: number): string {
 
 /**
  * Merges CMS FAQ entries with curated student course inquiries, deduplicating cleanly
- * by normalized question text and assigning deterministic IDs and topic categories.
+ * by normalized question text and assigning deterministic IDs, topic categories, and bilingual keywords.
  */
 export function buildDynamicFaqList(cmsFaqs?: FaqItem[]): DynamicFaqEntry[] {
   const sourceCms = (cmsFaqs && cmsFaqs.length > 0 ? cmsFaqs : FAQ_ITEMS).filter(
@@ -133,6 +284,7 @@ export function buildDynamicFaqList(cmsFaqs?: FaqItem[]): DynamicFaqEntry[] {
       answer: item.answer.trim(),
       topic,
       topicLabelAr: TOPIC_LABEL_MAP[topic],
+      searchKeywords: deriveEntrySearchKeywords(item.question, item.answer, topic),
     });
   }
 
@@ -146,6 +298,7 @@ export function buildDynamicFaqList(cmsFaqs?: FaqItem[]): DynamicFaqEntry[] {
       answer: extra.answer.trim(),
       topic: extra.topic,
       topicLabelAr: TOPIC_LABEL_MAP[extra.topic],
+      searchKeywords: deriveEntrySearchKeywords(extra.question, extra.answer, extra.topic),
     });
   }
 
@@ -153,7 +306,8 @@ export function buildDynamicFaqList(cmsFaqs?: FaqItem[]): DynamicFaqEntry[] {
 }
 
 /**
- * Filters dynamic FAQ entries by topic tab and instant Arabic/English search query.
+ * Filters dynamic FAQ entries by topic tab and instant Arabic/English search query
+ * across question, answer, topic label, and bilingual search keyword aliases.
  */
 export function filterDynamicFaqs(
   items: DynamicFaqEntry[],
@@ -168,8 +322,9 @@ export function filterDynamicFaqs(
       return false;
     }
     if (tokens.length > 0) {
+      const keywordsText = (item.searchKeywords ?? []).join(' ');
       const haystack = normalizeSearchText(
-        `${item.question} ${item.answer} ${item.topicLabelAr}`
+        `${item.question} ${item.answer} ${item.topicLabelAr} ${keywordsText}`
       );
       return tokens.every((token) => haystack.includes(token));
     }

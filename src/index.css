@@ -40,11 +40,15 @@ html.dark[data-site-palette="mono"] {
 
 @layer base {
   html {
-    font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+    font-family: var(--qsh-font-ar, "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif);
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     overflow-x: clip;
     scroll-padding-top: 5.5rem;
+  }
+
+  html[lang="en"] {
+    font-family: var(--qsh-font-en, "Plus Jakarta Sans", system-ui, -apple-system, sans-serif);
   }
 
   body {
@@ -55,6 +59,7 @@ html.dark[data-site-palette="mono"] {
 
   h1, h2, h3, h4 {
     text-wrap: balance;
+    font-weight: var(--qsh-heading-weight, 800);
   }
 
   section[id] {
@@ -80,6 +85,14 @@ html.dark[data-site-palette="mono"] {
   transform: translate3d(62px, -2px, 0) scale(1.03);
 }
 
+html[dir="ltr"] .qeshawy-site[data-btt-visible="true"] .qeshawy-wa-fab {
+  transform: translate3d(-62px, 0, 0);
+}
+
+html[dir="ltr"] .qeshawy-site[data-btt-visible="true"] .qeshawy-wa-fab:hover {
+  transform: translate3d(-62px, -2px, 0) scale(1.03);
+}
+
 .font-mono-num {
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
   font-variant-numeric: tabular-nums;
@@ -103,6 +116,40 @@ html.dark[data-site-palette="mono"] {
 
 .marquee-container:hover .animate-marquee-rtl {
   animation-play-state: paused;
+}
+
+/* Smooth ambient pulse for Hero floating stats & achievement badges */
+@keyframes qeshawy-hero-pulse-glow {
+  0%, 100% {
+    box-shadow: 0 10px 26px -16px rgba(16, 185, 129, 0.22), 0 0 0 0 rgba(16, 185, 129, 0);
+  }
+  50% {
+    box-shadow: 0 16px 34px -14px rgba(16, 185, 129, 0.34), 0 0 0 3px rgba(16, 185, 129, 0.14);
+  }
+}
+
+@keyframes qeshawy-hero-stat-breathe {
+  0%, 100% {
+    box-shadow: 0 8px 22px -16px rgba(14, 165, 233, 0.18), 0 0 0 0 rgba(14, 165, 233, 0);
+  }
+  50% {
+    box-shadow: 0 14px 30px -14px rgba(14, 165, 233, 0.28), 0 0 0 2px rgba(14, 165, 233, 0.12);
+  }
+}
+
+.qeshawy-hero-badge-pulse {
+  animation: qeshawy-hero-pulse-glow 4.2s ease-in-out infinite;
+}
+
+.qeshawy-hero-stat-pulse {
+  animation: qeshawy-hero-stat-breathe 4.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qeshawy-hero-badge-pulse,
+  .qeshawy-hero-stat-pulse {
+    animation: none;
+  }
 }
 
 /* Rotating circular CTA badge */
@@ -261,8 +308,7 @@ html.dark[data-site-palette="mono"] {
   }
 }
 
-.qeshawy-glass-panel > *,
-.qeshawy-shine-panel > * {
+:where(.qeshawy-glass-panel, .qeshawy-shine-panel) > :not(.pointer-events-none):not(.absolute) {
   position: relative;
   z-index: 2;
 }
@@ -332,14 +378,186 @@ html.dark .qeshawy-shine-panel::after {
   z-index: 1;
 }
 
-.qeshawy-post-hero-surface section.bg-\[\#F8FAFC\],
-.qeshawy-post-hero-surface section.bg-white {
-  background-color: rgba(248, 250, 252, 0.22) !important;
+.qeshawy-post-hero-surface section:not(.qp-section).bg-\[\#F8FAFC\],
+.qeshawy-post-hero-surface section:not(.qp-section).bg-white {
+  background-color: rgba(248, 250, 252, 0.24) !important;
 }
 
-html.dark .qeshawy-post-hero-surface section.bg-\[\#F8FAFC\],
-html.dark .qeshawy-post-hero-surface section.bg-white {
-  background-color: rgba(9, 15, 29, 0.32) !important;
+.qeshawy-post-hero-surface section:not(.qp-section).bg-\[\#F1F5F9\] {
+  background-color: rgba(241, 245, 249, 0.28) !important;
+}
+
+html.dark .qeshawy-post-hero-surface section:not(.qp-section).bg-\[\#F8FAFC\],
+html.dark .qeshawy-post-hero-surface section:not(.qp-section).bg-white,
+html.dark .qeshawy-post-hero-surface section:not(.qp-section).dark\:bg-\[\#090F1D\] {
+  background-color: rgba(9, 15, 29, 0.36) !important;
+}
+
+html.dark .qeshawy-post-hero-surface section:not(.qp-section).bg-\[\#F1F5F9\],
+html.dark .qeshawy-post-hero-surface section:not(.qp-section).dark\:bg-\[\#0D1526\] {
+  background-color: rgba(13, 21, 38, 0.4) !important;
+}
+
+/* Explicit Liquid Glass + Prism Bevel + Hover Glow + Diagonal CSS Light Sweep */
+.qeshawy-liquid-glass {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    136deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(248, 250, 252, 0.46) 52%,
+    rgba(224, 242, 254, 0.56) 100%
+  );
+  backdrop-filter: blur(24px) saturate(210%) contrast(104%);
+  -webkit-backdrop-filter: blur(24px) saturate(210%) contrast(104%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.96),
+    inset 0 -1px 1px rgba(14, 165, 233, 0.16),
+    0 20px 44px -22px rgba(15, 23, 42, 0.18),
+    0 6px 18px -10px rgba(16, 185, 129, 0.14);
+  transition:
+    transform 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.26s ease;
+}
+
+.qeshawy-liquid-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(16, 185, 129, 0.55) 28%,
+    rgba(255, 255, 255, 0.95) 50%,
+    rgba(14, 165, 233, 0.65) 72%,
+    transparent 100%
+  );
+}
+
+.qeshawy-liquid-glass::after,
+.qeshawy-liquid-glass-dark::after {
+  content: "";
+  position: absolute;
+  inset: -16% auto -16% 0;
+  width: 52%;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    rgba(14, 165, 233, 0.12) 22%,
+    rgba(255, 255, 255, 0.72) 48%,
+    rgba(16, 185, 129, 0.22) 64%,
+    transparent 100%
+  );
+  transform: translate3d(-175%, 0, 0) skewX(-22deg);
+  opacity: 0;
+  transition:
+    transform 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.25s ease;
+}
+
+.qeshawy-liquid-glass-dark {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    136deg,
+    rgba(11, 19, 36, 0.94) 0%,
+    rgba(15, 23, 42, 0.88) 58%,
+    rgba(16, 185, 129, 0.14) 100%
+  );
+  backdrop-filter: blur(26px) saturate(195%);
+  -webkit-backdrop-filter: blur(26px) saturate(195%);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.18),
+    inset 0 -1px 1px rgba(16, 185, 129, 0.24),
+    0 28px 60px -24px rgba(2, 6, 23, 0.65),
+    0 10px 26px -12px rgba(14, 165, 233, 0.24);
+  transition:
+    transform 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.36s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.26s ease;
+}
+
+.qeshawy-liquid-glass-dark::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1.5px;
+  pointer-events: none;
+  z-index: 3;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(16, 185, 129, 0.7) 30%,
+    rgba(56, 189, 248, 0.8) 65%,
+    transparent 100%
+  );
+}
+
+.qeshawy-liquid-glass-dark::after,
+html.dark .qeshawy-liquid-glass::after {
+  background: linear-gradient(
+    108deg,
+    transparent 0%,
+    rgba(56, 189, 248, 0.12) 22%,
+    rgba(248, 250, 252, 0.28) 48%,
+    rgba(16, 185, 129, 0.24) 64%,
+    transparent 100%
+  );
+}
+
+:where(.qeshawy-liquid-glass, .qeshawy-liquid-glass-dark) > :not(.pointer-events-none):not(.absolute) {
+  position: relative;
+  z-index: 2;
+}
+
+html.dark .qeshawy-liquid-glass {
+  background: linear-gradient(
+    136deg,
+    rgba(15, 23, 42, 0.62) 0%,
+    rgba(11, 19, 36, 0.44) 55%,
+    rgba(14, 165, 233, 0.1) 100%
+  );
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 -1px 1px rgba(16, 185, 129, 0.18),
+    0 24px 54px -20px rgba(0, 0, 0, 0.74),
+    0 8px 24px -10px rgba(14, 165, 233, 0.22);
+}
+
+@media (hover: hover) {
+  .qeshawy-liquid-glass:hover::after,
+  .qeshawy-liquid-glass-dark:hover::after {
+    transform: translate3d(275%, 0, 0) skewX(-22deg);
+    opacity: 1;
+  }
+
+  .qeshawy-liquid-glass:hover {
+    border-color: rgba(16, 185, 129, 0.55);
+    box-shadow:
+      inset 0 1px 1.5px rgba(255, 255, 255, 0.98),
+      inset 0 -1px 1px rgba(14, 165, 233, 0.24),
+      0 26px 56px -20px rgba(15, 23, 42, 0.24),
+      0 10px 28px -10px rgba(16, 185, 129, 0.24);
+  }
+
+  .qeshawy-liquid-glass-dark:hover,
+  html.dark .qeshawy-liquid-glass:hover {
+    border-color: rgba(16, 185, 129, 0.55);
+    box-shadow:
+      inset 0 1px 1.5px rgba(255, 255, 255, 0.24),
+      inset 0 -1px 1px rgba(14, 165, 233, 0.28),
+      0 30px 64px -18px rgba(0, 0, 0, 0.84),
+      0 12px 32px -10px rgba(16, 185, 129, 0.28);
+  }
 }
 
 /* Automatic background-integrated liquid glassmorphism + hover light-sweep on ALL post-hero website panels & cards */
@@ -350,15 +568,15 @@ html.dark .qeshawy-post-hero-surface section.bg-white {
   position: relative;
   background: linear-gradient(
     138deg,
-    rgba(255, 255, 255, 0.44) 0%,
-    rgba(248, 250, 252, 0.24) 55%,
-    rgba(255, 255, 255, 0.36) 100%
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(248, 250, 252, 0.56) 55%,
+    rgba(255, 255, 255, 0.68) 100%
   ) !important;
   backdrop-filter: blur(22px) saturate(205%) contrast(103%);
   -webkit-backdrop-filter: blur(22px) saturate(205%) contrast(103%);
-  border-color: rgba(255, 255, 255, 0.64) !important;
+  border-color: rgba(255, 255, 255, 0.76) !important;
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.92),
+    inset 0 1px 1px rgba(255, 255, 255, 0.94),
     inset 0 -1px 1px rgba(2, 156, 226, 0.14),
     0 22px 48px -22px rgba(15, 23, 42, 0.2),
     0 6px 18px -10px rgba(2, 156, 226, 0.15);
@@ -373,18 +591,18 @@ html.dark .qeshawy-post-hero-surface section.bg-white {
   position: relative;
   background: linear-gradient(
     138deg,
-    rgba(15, 23, 42, 0.64) 0%,
-    rgba(15, 23, 42, 0.46) 60%,
-    rgba(2, 156, 226, 0.12) 100%
+    rgba(11, 19, 36, 0.93) 0%,
+    rgba(15, 23, 42, 0.87) 60%,
+    rgba(2, 156, 226, 0.16) 100%
   ) !important;
   backdrop-filter: blur(24px) saturate(190%);
   -webkit-backdrop-filter: blur(24px) saturate(190%);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  border: 1px solid rgba(148, 163, 184, 0.26);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.18),
-    inset 0 -1px 1px rgba(16, 185, 129, 0.18),
-    0 24px 56px -22px rgba(2, 6, 23, 0.58),
-    0 8px 24px -12px rgba(2, 156, 226, 0.24);
+    inset 0 -1px 1px rgba(16, 185, 129, 0.2),
+    0 24px 56px -22px rgba(2, 6, 23, 0.62),
+    0 8px 24px -12px rgba(2, 156, 226, 0.26);
 }
 
 /* Clip & project the glossy hover light-sweep across post-hero glass panels (skipping overflow-visible containers) */
@@ -608,6 +826,44 @@ html.dark .qeshawy-post-hero-surface :is(div, article, aside, form).bg-white\/80
 .qeshawy-site input[type="checkbox"],
 .qeshawy-site input[type="radio"] {
   accent-color: var(--accent-primary-effective, #029CE2);
+}
+
+/* LeCurve Editorial Brand Scope — preserves authentic #10B981 Emerald & #0EA5E9 Sky Blue on / */
+.qeshawy-site .lecurve-theme-scope .bg-\[\#10B981\],
+.qeshawy-site .lecurve-theme-scope.bg-\[\#10B981\] {
+  background-color: #10B981;
+}
+
+.qeshawy-site .lecurve-theme-scope .text-\[\#10B981\] {
+  color: #10B981;
+}
+
+.qeshawy-site .lecurve-theme-scope .text-\[\#059669\] {
+  color: #059669;
+}
+
+.qeshawy-site .lecurve-theme-scope .border-\[\#10B981\] {
+  border-color: #10B981;
+}
+
+.qeshawy-site .lecurve-theme-scope .bg-emerald-50 {
+  background-color: #ECFDF5;
+}
+
+.qeshawy-site .lecurve-theme-scope .bg-emerald-500\/15 {
+  background-color: rgba(16, 185, 129, 0.15);
+}
+
+.qeshawy-site .lecurve-theme-scope .bg-\[\#0EA5E9\] {
+  background-color: #0EA5E9;
+}
+
+.qeshawy-site .lecurve-theme-scope .text-\[\#0EA5E9\] {
+  color: #0EA5E9;
+}
+
+.qeshawy-site .lecurve-theme-scope .text-\[\#0284C7\] {
+  color: #0284C7;
 }
 
 /* ============================================================================
@@ -891,6 +1147,32 @@ html.dark .qeshawy-site .recharts-tooltip-label {
     0 0 0 2px color-mix(in srgb, var(--accent-primary-effective, #029CE2) 36%, transparent);
 }
 
+/* ============================================================================
+   COURSES PAGE RISE-UP & HOVER-SCROLL CONTENT ANIMATIONS
+   ============================================================================ */
+.courses-hover-scroll-track {
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.48s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.courses-hover-scroll-card:hover .courses-hover-scroll-track,
+.courses-hover-scroll-card:focus-visible .courses-hover-scroll-track,
+.courses-hover-scroll-card:focus-within .courses-hover-scroll-track {
+  transform: translate3d(0, -38px, 0);
+}
+
+.courses-snapshot-scroll-inner {
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.72s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.courses-snapshot-hover-host:hover .courses-snapshot-scroll-inner,
+.courses-snapshot-hover-host:focus-within .courses-snapshot-scroll-inner {
+  transform: translate3d(0, -64px, 0);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-marquee-rtl,
   .animate-spin-slow,
@@ -900,13 +1182,23 @@ html.dark .qeshawy-site .recharts-tooltip-label {
   }
   .qeshawy-glass-panel::after,
   .qeshawy-shine-panel::after,
+  .qeshawy-liquid-glass::after,
+  .qeshawy-liquid-glass-dark::after,
   .qeshawy-post-hero-surface :is(div, article, aside, form)::after {
     display: none;
   }
   .hero-card-lift,
   .hero-card-lift:hover,
   .qeshawy-glass-panel,
-  .qeshawy-glass-panel:hover {
+  .qeshawy-glass-panel:hover,
+  .qeshawy-liquid-glass,
+  .qeshawy-liquid-glass:hover,
+  .qeshawy-liquid-glass-dark,
+  .qeshawy-liquid-glass-dark:hover,
+  .courses-hover-scroll-track,
+  .courses-hover-scroll-card:hover .courses-hover-scroll-track,
+  .courses-snapshot-scroll-inner,
+  .courses-snapshot-hover-host:hover .courses-snapshot-scroll-inner {
     transition: none;
     transform: none;
   }

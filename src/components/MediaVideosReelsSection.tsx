@@ -22,6 +22,9 @@ import {
   type ReelItem,
 } from '../lib/mediaLibrary';
 import {
+  resolveVideoThumbnail,
+} from '../lib/videoThumbnail';
+import {
   sanitizeUrl,
   type VideoLessonItem,
 } from '../lib/siteContent';
@@ -104,6 +107,70 @@ export function MediaVideosReelsSection({
       const target = document.getElementById('paid-courses');
       target?.scrollIntoView({ behavior: 'smooth' });
     }
+  };
+
+  const renderVideoMediaStage = (
+    video: VideoLessonItem,
+    safeUrl: string,
+    isPaid: boolean
+  ) => {
+    const normalizedCustomImage = video.image?.trim()
+      ? sanitizeUrl(
+          normalizeLegacyMediaThumb(video.image, MEDIA_ASSETS.ytAttribution),
+          MEDIA_ASSETS.ytAttribution
+        )
+      : '';
+    const resolved = resolveVideoThumbnail({
+      videoUrl: safeUrl,
+      thumbnailUrl: normalizedCustomImage,
+      thumbnailMode: video.thumbnailMode,
+      thumbnailPosition: video.thumbnailPosition,
+    });
+
+    if (resolved.mode === 'none') {
+      return (
+        <div
+          data-thumbnail-mode="none"
+          className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-[#0F172A] via-[#132238] to-[#0B172A] px-4 text-center text-white"
+        >
+          <span className="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/35 bg-emerald-500/15 text-[#34D399]">
+            {isPaid ? <Lock className="h-5 w-5" /> : <Play className="h-5 w-5 fill-current" />}
+          </span>
+          <span className="mt-2.5 text-[11px] font-semibold text-slate-300">
+            {isPaid ? 'محتوى فيديو مباشر' : 'تشغيل مباشر بدون غلاف'}
+          </span>
+        </div>
+      );
+    }
+
+    if (resolved.mode === 'first-frame' && resolved.firstFrameVideoUrl) {
+      return (
+        <video
+          data-thumbnail-mode="first-frame"
+          src={resolved.firstFrameVideoUrl}
+          preload="metadata"
+          muted
+          playsInline
+          aria-label={video.title}
+          style={{ objectPosition: resolved.objectPosition }}
+          className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+            isPaid ? 'opacity-80' : ''
+          }`}
+        />
+      );
+    }
+
+    const imgSrc = resolved.imageUrl || MEDIA_ASSETS.ytAttribution;
+    return (
+      <SafeImage
+        src={imgSrc}
+        alt={video.title}
+        style={{ objectPosition: resolved.objectPosition }}
+        className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+          isPaid ? 'opacity-80' : ''
+        }`}
+      />
+    );
   };
 
   return (
@@ -227,19 +294,14 @@ export function MediaVideosReelsSection({
               return (
                 <BlurFadeIn key={video.id} delay={idx * 0.06}>
                   <article className="group flex h-full flex-col overflow-hidden rounded-[22px] border border-slate-200 bg-white transition-all hover:border-slate-300 hover:shadow-md">
-                    <div className="relative aspect-video w-full overflow-hidden bg-slate-100">
-                      <SafeImage
-                        src={sanitizeUrl(
-                          normalizeLegacyMediaThumb(video.image, MEDIA_ASSETS.ytAttribution),
-                          MEDIA_ASSETS.ytAttribution
-                        )}
-                        alt={video.title}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent"
-                      />
+                    <div className="relative aspect-video w-full overflow-hidden bg-slate-900">
+                      {renderVideoMediaStage(video, safeUrl, false)}
+                      {video.thumbnailMode !== 'none' && (
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent"
+                        />
+                      )}
                       <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-emerald-500/95 px-2.5 py-0.5 text-[10px] font-bold text-[#0F172A]">
                         {isUploaded ? (
                           <>
@@ -313,6 +375,7 @@ export function MediaVideosReelsSection({
               </div>
             ) : (
               paidVideos.map((video, idx) => {
+                const safeUrl = sanitizeUrl(video.url, 'https://youtube.com/@qeshawy');
                 const linkedCourse = content.courses.paidCourses.find(
                   (c) => c.id === video.linkedCourseId
                 );
@@ -327,29 +390,26 @@ export function MediaVideosReelsSection({
                   <BlurFadeIn key={video.id} delay={idx * 0.06}>
                     <article className="group flex h-full flex-col overflow-hidden rounded-[22px] border border-emerald-200/80 bg-white shadow-sm">
                       <div className="relative aspect-video w-full overflow-hidden bg-slate-900">
-                        <SafeImage
-                          src={sanitizeUrl(
-                            normalizeLegacyMediaThumb(video.image, MEDIA_ASSETS.ytAttribution),
-                            MEDIA_ASSETS.ytAttribution
-                          )}
-                          alt={video.title}
-                          className="h-full w-full object-cover opacity-80 transition-transform duration-300 group-hover:scale-[1.03]"
-                        />
-                        <div
-                          aria-hidden="true"
-                          className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-slate-950/20"
-                        />
+                        {renderVideoMediaStage(video, safeUrl, true)}
+                        {video.thumbnailMode !== 'none' && (
+                          <>
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-slate-950/20"
+                            />
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-0 flex items-center justify-center"
+                            >
+                              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#10B981]/95 text-[#0F172A] shadow-lg">
+                                <Lock className="h-5 w-5" />
+                              </span>
+                            </span>
+                          </>
+                        )}
                         <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-[#0F172A]/90 px-3 py-1 text-[10px] font-bold text-[#34D399] border border-emerald-400/35">
                           <Lock className="h-3 w-3" aria-hidden="true" />
                           <span>فيديو مدفوع · VIP</span>
-                        </span>
-                        <span
-                          aria-hidden="true"
-                          className="absolute inset-0 flex items-center justify-center"
-                        >
-                          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#10B981]/95 text-[#0F172A] shadow-lg">
-                            <Lock className="h-5 w-5" />
-                          </span>
                         </span>
                         <span
                           dir="ltr"

@@ -9,6 +9,7 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
+import { useLanguage } from '../context/LanguageContext';
 
 interface ShaderBoundaryState {
   hasError: boolean;
@@ -82,6 +83,7 @@ export function SplitFieldBox({
   errorTestId,
   inputTestId,
 }: SplitFieldBoxProps) {
+  const { isEn } = useLanguage();
   const [showPassword, setShowPassword] = useState(false);
   const isPassword = type === 'password';
   const resolvedType = isPassword ? (showPassword ? 'text' : 'password') : type;
@@ -116,7 +118,15 @@ export function SplitFieldBox({
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'}
+              aria-label={
+                isEn
+                  ? showPassword
+                    ? 'Hide password'
+                    : 'Show password'
+                  : showPassword
+                    ? 'إخفاء كلمة المرور'
+                    : 'إظهار كلمة المرور'
+              }
               className="rounded-md p-1 text-black/45 transition hover:text-black dark:text-white/45 dark:hover:text-white cursor-pointer"
             >
               {showPassword ? (
@@ -261,9 +271,11 @@ export function AuthSplitCard({
   onShowcaseCtaClick,
   shaderColors = ['#FFFFFF', '#029CE2', '#10B981', '#FFFFFF'],
   onClose,
-  closeAriaLabel = 'إغلاق',
+  closeAriaLabel,
   footerSlot,
 }: AuthSplitCardProps) {
+  const { isEn, dir } = useLanguage();
+  const resolvedCloseLabel = closeAriaLabel ?? (isEn ? 'Close' : 'إغلاق');
   const prefersReduced =
     typeof window !== 'undefined' &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -298,21 +310,25 @@ export function AuthSplitCard({
 
   return (
     <section
-      dir="rtl"
+      dir={dir}
       data-testid={testId}
       className={`text-black antialiased [font-synthesis:none] dark:text-white ${
         variant === 'page'
           ? 'min-h-screen bg-white p-3 dark:bg-[#050505] sm:p-4'
           : 'relative w-full overflow-hidden rounded-[24px] border border-white/65 bg-white/75 p-3 shadow-[0_28px_72px_-16px_rgba(15,23,42,0.32),inset_0_1px_0_rgba(255,255,255,0.85)] backdrop-blur-2xl backdrop-saturate-150 dark:border-white/15 dark:bg-[#080d18]/78 dark:shadow-[0_28px_72px_-16px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.12)] sm:p-3.5'
       }`}
-      style={{ fontFamily: "'IBM Plex Sans Arabic', sans-serif" }}
+      style={{
+        fontFamily: isEn
+          ? "'Inter', 'IBM Plex Sans', system-ui, sans-serif"
+          : "'IBM Plex Sans Arabic', sans-serif",
+      }}
     >
       {onClose && (
         <button
           type="button"
           onClick={onClose}
-          aria-label={closeAriaLabel}
-          className="absolute left-5 top-5 z-30 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-black/15 bg-white/90 text-[#0F172A] shadow-sm backdrop-blur-sm transition hover:bg-white dark:border-white/20 dark:bg-black/60 dark:text-white dark:hover:bg-black/80"
+          aria-label={resolvedCloseLabel}
+          className={`absolute ${isEn ? 'right-5' : 'left-5'} top-5 z-30 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-black/15 bg-white/90 text-[#0F172A] shadow-sm backdrop-blur-sm transition hover:bg-white dark:border-white/20 dark:bg-black/60 dark:text-white dark:hover:bg-black/80`}
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -331,7 +347,7 @@ export function AuthSplitCard({
               {kicker && (
                 <p
                   dir="ltr"
-                  className="font-mono-num mb-2 text-right text-[11px] font-semibold uppercase tracking-[0.18em] text-[#029CE2] dark:text-[#38BDF8]"
+                  className={`font-mono-num mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#029CE2] dark:text-[#38BDF8] ${isEn ? 'text-left' : 'text-right'}`}
                 >
                   {kicker}
                 </p>
@@ -367,7 +383,11 @@ export function AuthSplitCard({
                   )}
                 </span>
                 <span className="truncate whitespace-nowrap">
-                  {googleLoading ? 'جارٍ الاتصال بـ Gmail…' : googleLabel}
+                  {googleLoading
+                    ? isEn
+                      ? 'Connecting to Google…'
+                      : 'جارٍ الاتصال بـ Gmail…'
+                    : googleLabel}
                 </span>
               </button>
 
@@ -389,7 +409,7 @@ export function AuthSplitCard({
             {/* Divider */}
             <div className="my-6 flex items-center gap-3 text-xs font-semibold text-black/45 dark:text-white/45">
               <span className="h-px flex-1 bg-black/10 dark:bg-white/10" />
-              <span>أو بالبريد الإلكتروني</span>
+              <span>{isEn ? 'or with email' : 'أو بالبريد الإلكتروني'}</span>
               <span className="h-px flex-1 bg-black/10 dark:bg-white/10" />
             </div>
 
@@ -465,7 +485,7 @@ export function AuthSplitCard({
             <div className="pt-2 lg:pt-10">
               <p
                 dir="ltr"
-                className="font-mono-num text-right text-[11px] font-semibold uppercase tracking-[0.22em] text-white/80"
+                className={`font-mono-num text-[11px] font-semibold uppercase tracking-[0.22em] text-white/80 ${isEn ? 'text-left' : 'text-right'}`}
               >
                 {showcaseKicker}
               </p>
@@ -486,7 +506,10 @@ export function AuthSplitCard({
                 className="inline-flex h-12 max-w-full cursor-pointer items-center gap-3 rounded-[10px] border border-white/30 bg-black/25 px-5 text-sm font-semibold text-white/95 backdrop-blur-md transition-colors hover:border-white/55 hover:bg-black/45 hover:text-white sm:text-base"
               >
                 {showcaseCtaIcon ?? (
-                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <ArrowRight
+                    className={`h-4 w-4 shrink-0 ${isEn ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
                 )}
                 <span className="truncate whitespace-nowrap">
                   {showcaseCtaLabel}

@@ -5,6 +5,7 @@ import {
   computeCircleRingCircumference,
   computeCircleRingOffset,
 } from '../lib/scrollProgress';
+import { useLanguage } from '../context/LanguageContext';
 
 export interface ScrollToTopButtonProps {
   /** Shared smoothed scroll progress [0..1] synchronized with the sticky Navbar bar. */
@@ -33,6 +34,7 @@ export function ScrollToTopButton({
   onClick,
 }: ScrollToTopButtonProps) {
   const prefersReducedMotion = useReducedMotion();
+  const { isEn } = useLanguage();
 
   // Drive strokeDashoffset continuously from the exact shared scroll progress [0 -> 1]
   const strokeDashoffset = useTransform(progress, (v) =>
@@ -47,7 +49,7 @@ export function ScrollToTopButton({
       data-visible={visible ? 'true' : 'false'}
       data-complete={isComplete ? 'true' : 'false'}
       data-progress={progressPercent}
-      aria-label="العودة للأعلى"
+      aria-label={isEn ? 'Back to top' : 'العودة للأعلى'}
       aria-hidden={!visible}
       tabIndex={visible ? 0 : -1}
       initial={false}
@@ -67,7 +69,11 @@ export function ScrollToTopButton({
           ? '0 0 0 3px rgba(16, 185, 129, 0.28), 0 0 22px rgba(16, 185, 129, 0.45), 0 12px 28px -10px rgba(15, 23, 42, 0.65)'
           : '0 10px 28px -10px rgba(15, 23, 42, 0.55)',
       }}
-      className="fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] left-[max(1.5rem,env(safe-area-inset-left))] z-40 inline-flex h-[52px] w-[52px] items-center justify-center rounded-full bg-white/90 backdrop-blur-md transition-[box-shadow,transform,background-color] duration-300 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#029CE2] focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:bg-[#0F172A]/88 dark:focus-visible:ring-offset-[#0F172A] cursor-pointer"
+      className={`fixed bottom-[max(1.5rem,env(safe-area-inset-bottom))] ${
+        isEn
+          ? 'right-[max(1.5rem,env(safe-area-inset-right))]'
+          : 'left-[max(1.5rem,env(safe-area-inset-left))]'
+      } z-50 inline-flex h-[52px] w-[52px] items-center justify-center rounded-full bg-white/90 backdrop-blur-md transition-[box-shadow,transform,background-color] duration-300 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#029CE2] focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:bg-[#0F172A]/88 dark:focus-visible:ring-offset-[#0F172A] cursor-pointer`}
     >
       {/* Circular SVG Progress Ring (12 o'clock clockwise fill) */}
       <svg

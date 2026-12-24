@@ -1,31 +1,50 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowRight,
   Award,
   BookOpen,
   Briefcase,
   CheckCircle2,
   ClipboardCheck,
+  Clock,
   FileSpreadsheet,
+  Layers,
   Sparkles,
+  TrendingUp,
   UserCheck,
+  Users,
 } from 'lucide-react';
-import { UspAndPrograms } from '../components/UspAndPrograms';
-import {
-  InteractiveToolsWorkbench,
-  LabToolTab,
-} from '../components/InteractiveToolsWorkbench';
-import { PaidCoursesSection } from '../components/PaidCoursesSection';
-import { SmartMarketerDiplomaSection } from '../components/SmartMarketerDiplomaSection';
-import { AnalyticsAndProcess } from '../components/AnalyticsAndProcess';
-import { StudentSuccessStoriesCarousel } from '../components/StudentSuccessStoriesCarousel';
-import { GraduateTestimonialsSection } from '../components/GraduateTestimonialsSection';
+import { LabToolTab } from '../components/InteractiveToolsWorkbench';
+import { LeCurveFlagshipAndCurriculum } from '../components/LeCurveFlagshipAndCurriculum';
+import { LeCurveCourseLibrary } from '../components/LeCurveCourseLibrary';
+import { LeCurveMethodLabAndOutcomes } from '../components/LeCurveMethodLabAndOutcomes';
 import { PricingFaqFooter } from '../components/PricingFaqFooter';
 import { SiteFooter } from '../components/SiteFooter';
+import { CoursesLiveCounterBar } from '../components/CoursesLiveCounterBar';
 import AnimatedGradient from '../components/ui/AnimatedGradient';
+import { CountUpKPI } from '../components/MotionPrimitives';
+import {
+  CoursesHoverScrollCard,
+  CoursesHoverScrollStage,
+  CoursesRiseUp,
+} from '../components/CoursesMotionPrimitives';
 import { useSiteContent } from '../context/SiteContentContext';
-import { computeDiplomaStats } from '../data/smartMarketerDiploma';
+import { useLanguage } from '../context/LanguageContext';
+import {
+  DEFAULT_LIVE_COUNTER_CONFIG,
+  buildCourseCounterCatalog,
+  computeLiveCounterSnapshot,
+  sanitizeLiveCounterConfig,
+} from '../lib/liveCounter';
+import {
+  COURSES_HERO_SUCCESS_METRICS,
+  computeStaggeredTiming,
+} from '../lib/kpiCountUp';
+import { getCustomSectionsForSlot, isBuiltInSectionVisible } from '../lib/siteStudio';
+import { CustomStudioSectionRenderer } from '../components/CustomStudioSectionRenderer';
 import { trackEvent } from '../lib/tracking';
 import type { ProgramCategory, ProgramItem } from '../lib/data';
 import type { AdvancedTierId, CheckoutPlan, CurrencyCode } from '../lib/pricing';
@@ -44,26 +63,68 @@ export interface CoursesPageProps {
   advancedTier: AdvancedTierId;
   onAdvancedTierChange: (tier: AdvancedTierId) => void;
   siteTheme: SiteTheme;
-  onOpenCheckout: (planId: CheckoutPlan['id']) => void;
+  onOpenCheckout: (
+    planId: CheckoutPlan['id'],
+    paidCourseContext?: { paidCourseId: string; title: string }
+  ) => void;
   onOpenConsult: (serviceName: string) => void;
   onOpenLogin: () => void;
   onNavigate: (href: string) => void;
 }
 
 const SELLING_PILLARS = [
-  { label: 'أدوات وحاسبات تفاعلية (ROAS & CAC)', icon: FileSpreadsheet },
-  { label: 'شيتات وتكليفات عملية مقيّمة', icon: ClipboardCheck },
-  { label: '3 حالات عمل حقيقية من السوق', icon: Briefcase },
-  { label: 'شهادة تخرج ومعايير تقييم واضحة', icon: Award },
+  {
+    code: '01',
+    labelAr: 'أدوات وحاسبات تفاعلية (ROAS & CAC)',
+    labelEn: 'Interactive ROI & CAC Calculators',
+    hoverDetailAr: 'جرّب 5 محاكيات عملية مباشرة لتحليل الربحية وتقسيم الميزانية',
+    hoverDetailEn: 'Test 5 interactive simulators for unit economics & budget pacing',
+    icon: FileSpreadsheet,
+  },
+  {
+    code: '02',
+    labelAr: 'شيتات وتكليفات عملية مقيّمة',
+    labelEn: 'Rubric-Graded Applied Sheets',
+    hoverDetailAr: 'تقييم تفصيلي على مقياس Rubric 100/100 قبل التخرج',
+    hoverDetailEn: 'Scored on a strict 100-point Rubric prior to graduation',
+    icon: ClipboardCheck,
+  },
+  {
+    code: '03',
+    labelAr: '3 حالات عمل حقيقية من السوق',
+    labelEn: '3 Live Regional Business Cases',
+    hoverDetailAr: 'متاجر ووكالات فعلية من أسواق القاهرة والرياض ودبي',
+    hoverDetailEn: 'Real brands & agencies across Cairo, Riyadh & Dubai',
+    icon: Briefcase,
+  },
+  {
+    code: '04',
+    labelAr: 'شهادة تخرج ومعايير تقييم واضحة',
+    labelEn: 'Verified Certificate & Clear Rubric',
+    hoverDetailAr: 'شهادة رقمية PDF عالية الدقة مع كود تحقق ورمز QR فوري',
+    hoverDetailEn: 'High-res digital PDF credential with instant QR verification',
+    icon: Award,
+  },
 ];
 
-/**
- * Page 2 (/courses) — Courses & Selling Hub.
- * Dedicated to selling practical Media Buying & Growth Marketing courses,
- * the live CMS-backed Smart Marketer Diploma (10 modules / 107 lessons),
- * hands-on Growth Lab tools, glass pricing section, graduate proof, FAQ, and shared Footer.
- * Contains ZERO Admin links.
- */
+const METRICS_EN_MAP: Record<
+  string,
+  { label: string; sublabel: string }
+> = {
+  'active-learners': {
+    label: 'Active Trainees Across Arab Cohorts',
+    sublabel: 'Direct hands-on application in Cairo, Riyadh & Dubai',
+  },
+  'completion-rate': {
+    label: 'Applied Capstone Completion Rate',
+    sublabel: 'After passing all 4 Qeshawy Rubric grading pillars',
+  },
+  'roas-lift': {
+    label: 'Average Client ROAS Lift',
+    sublabel: 'Across 50+ audited e-commerce & corporate accounts',
+  },
+};
+
 export function CoursesPage({
   currency,
   onCurrencyChange,
@@ -83,7 +144,37 @@ export function CoursesPage({
   onNavigate,
 }: CoursesPageProps) {
   const { content } = useSiteContent();
-  const diplomaStats = computeDiplomaStats(content.diploma);
+  const { dir, isEn } = useLanguage();
+  const prefersReducedMotion = useReducedMotion();
+  const DirectionalArrow = isEn ? ArrowRight : ArrowLeft;
+
+  const liveCounterConfig = useMemo(
+    () =>
+      sanitizeLiveCounterConfig(
+        content.general.liveCounterConfig ?? DEFAULT_LIVE_COUNTER_CONFIG
+      ),
+    [content.general.liveCounterConfig]
+  );
+
+  const liveCatalog = useMemo(
+    () =>
+      buildCourseCounterCatalog({
+        diploma: content.diploma,
+        programs: content.courses.programs,
+        paidCourses: content.courses.paidCourses,
+      }),
+    [content.diploma, content.courses.programs, content.courses.paidCourses]
+  );
+
+  const liveHeroSnapshot = useMemo(
+    () =>
+      computeLiveCounterSnapshot({
+        config: liveCounterConfig,
+        catalog: liveCatalog,
+        selectedCourseId: 'all',
+      }),
+    [liveCounterConfig, liveCatalog]
+  );
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
@@ -93,8 +184,413 @@ export function CoursesPage({
   };
 
   return (
-    <main id="top" data-testid="courses-page" className="pt-16">
-      <div className="qeshawy-post-hero-surface relative isolate">
+    <main
+      id="top"
+      data-testid="courses-page"
+      className="lecurve-theme-scope bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090F1D] dark:text-[#F8FAFC]"
+    >
+      {/* HERO */}
+      <section
+        data-testid="courses-hero"
+        className="relative overflow-hidden bg-[#F8FAFC] pt-28 pb-16 sm:pt-32 lg:pt-36 lg:pb-20 dark:bg-[#090F1D]"
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1440 420"
+          fill="none"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-x-0 top-10 h-[360px] w-full opacity-35 dark:opacity-25"
+        >
+          <defs>
+            <linearGradient id="heroCurveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#10B981" stopOpacity="0.1" />
+              <stop offset="50%" stopColor="#10B981" stopOpacity="0.6" />
+              <stop offset="100%" stopColor="#0EA5E9" stopOpacity="0.2" />
+            </linearGradient>
+          </defs>
+          <motion.path
+            d="M-40 310 C 260 310, 340 90, 680 140 C 1020 190, 1140 50, 1480 110"
+            stroke="url(#heroCurveGrad)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            initial={prefersReducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
+            animate={{ pathLength: 1 }}
+            transition={{ duration: 1.4, ease: [0.22, 1, 0.36, 1] }}
+          />
+          <motion.path
+            d="M-40 360 C 310 350, 420 160, 740 200 C 1080 240, 1210 115, 1480 165"
+            stroke="#0EA5E9"
+            strokeOpacity="0.16"
+            strokeWidth="1.5"
+            strokeDasharray="6 8"
+            initial={prefersReducedMotion ? { pathLength: 1 } : { pathLength: 0 }}
+            animate={{ pathLength: 1 }}
+            transition={{ duration: 1.6, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
+          />
+        </svg>
+
+        <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <CoursesRiseUp immediate delay={0.04} distance={18} testId="courses-hero-eyebrow-rise">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-5 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-3">
+                <span
+                  dir="ltr"
+                  className="font-mono-num text-[11px] font-semibold tracking-[0.18em] text-[#475569] uppercase dark:text-slate-400"
+                >
+                  MODERN GROWTH LAB / EST. 2026
+                </span>
+                <span className="hidden text-slate-300 sm:inline dark:text-slate-700">|</span>
+                <span className="text-xs font-semibold text-[#059669] dark:text-[#10B981]">
+                  {isEn
+                    ? content.general.copyOverrides?.coursesHeroEyebrowEn ||
+                      'Modern Growth Lab · Courses & Smart Marketer Diploma Hub'
+                    : content.general.copyOverrides?.coursesHeroEyebrowAr ||
+                      'مختبر النمو الحديث · مركز الكورسات ودبلومة المسوق الذكي'}
+                </span>
+              </div>
+
+              <div
+                data-testid="courses-hero-cohort-badge"
+                className="qeshawy-hero-badge-pulse inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl sm:rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-3.5 py-2 sm:py-1.5 text-xs font-bold text-[#047857] dark:text-[#34D399]"
+              >
+                <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                  <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10B981] opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-[#10B981]" />
+                  </span>
+                  <span>
+                    {isEn ? 'New Applied Cohort Open ·' : 'الدفعة التطبيقية الجديدة متاحة الآن ·'}
+                  </span>
+                </span>
+                <span dir={dir} className="font-mono-num inline-flex flex-wrap items-center gap-1.5">
+                  <span className="whitespace-nowrap">
+                    {liveHeroSnapshot.coursesCount} {isEn ? 'Tracks' : 'مسارات'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <bdi dir="ltr" className="whitespace-nowrap">{liveHeroSnapshot.netHours}h</bdi>
+                  <span aria-hidden="true">·</span>
+                  <span className="whitespace-nowrap">
+                    {liveHeroSnapshot.totalLessons} {isEn ? 'Lessons' : 'درس'}
+                  </span>
+                </span>
+              </div>
+            </div>
+          </CoursesRiseUp>
+
+          {/* Editorial Headline & Subheadline */}
+          <div className="mt-8 max-w-4xl">
+            <CoursesRiseUp immediate delay={0.1} distance={24} testId="courses-hero-title-rise">
+              <h1 className="text-balance text-4xl font-extrabold leading-[1.14] tracking-tight text-[#0F172A] sm:text-5xl lg:text-[60px] dark:text-[#F8FAFC]">
+                {isEn
+                  ? content.general.copyOverrides?.coursesHeroHeadlineEn ||
+                    'Master Media Buying & Growth by Real Execution — Not Passive Watching'
+                  : content.general.copyOverrides?.coursesHeroHeadlineAr ||
+                    'تعلّم شراء الإعلانات والنمو بالتطبيق الفعلي لا بالمشاهدة فقط'}
+                <span className="text-[#10B981]">.</span>
+              </h1>
+
+              <p className="mt-5 max-w-3xl text-base leading-relaxed text-[#475569] sm:text-lg dark:text-slate-300">
+                {isEn ? (
+                  content.general.copyOverrides?.coursesHeroSubheadlineEn ? (
+                    content.general.copyOverrides.coursesHeroSubheadlineEn
+                  ) : (
+                    <>
+                      Hands-on cohorts led by{' '}
+                      <span className="font-bold text-[#0EA5E9]">Eng. Ahmed Qeshawy</span>, backed by
+                      interactive profitability tools (ROAS &amp; CAC), ready execution sheets,
+                      rubric-graded assignments, and 3 real regional business cases from Cairo, Riyadh
+                      &amp; Dubai.
+                    </>
+                  )
+                ) : content.general.copyOverrides?.coursesHeroSubheadlineAr ? (
+                  content.general.copyOverrides.coursesHeroSubheadlineAr
+                ) : (
+                  <>
+                    برامج عملية مع{' '}
+                    <span className="font-bold text-[#0EA5E9]">م. أحمد القيشاوي</span> مدعومة بأدوات
+                    وحاسبات تفاعلية (ROAS &amp; CAC)، شيتات تنفيذ جاهزة، تكليفات مقيّمة وفق Rubric
+                    واضح، و3 حالات عمل حقيقية من أسواق القاهرة والرياض ودبي.
+                  </>
+                )}
+              </p>
+            </CoursesRiseUp>
+
+            {/* Primary & Secondary Pill CTAs */}
+            <CoursesRiseUp immediate delay={0.18} distance={18} testId="courses-hero-cta-rise">
+              <div className="mt-8 flex flex-wrap items-center gap-3.5">
+                <button
+                  type="button"
+                  data-testid="courses-hero-pricing-cta"
+                  onClick={() => {
+                    trackEvent('ViewContent', {
+                      source: 'courses_hero_pricing_cta',
+                    });
+                    scrollToSection('pricing');
+                  }}
+                  className="group inline-flex h-12 cursor-pointer items-center gap-3 whitespace-nowrap rounded-full bg-[#10B981] ps-6 pe-2 text-sm font-bold text-[#041310] shadow-[0_14px_30px_-10px_rgba(16,185,129,0.45)] transition-all hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
+                >
+                  <span>
+                    {isEn
+                      ? content.general.copyOverrides?.coursesHeroPrimaryCtaEn ||
+                        'View Plans & Pricing'
+                      : content.general.copyOverrides?.coursesHeroPrimaryCtaAr ||
+                        'عرض الباقات والأسعار'}
+                  </span>
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#0F172A] text-[#F8FAFC] transition-transform duration-200 group-hover:translate-y-0.5">
+                    <ArrowDown className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('curriculum')}
+                  className="inline-flex h-12 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border border-slate-300 bg-white px-6 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0EA5E9] hover:text-[#0284C7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0EA5E9] dark:border-slate-700 dark:bg-[#0F172A] dark:text-[#F8FAFC] dark:hover:border-[#0EA5E9]"
+                >
+                  <BookOpen className="h-4 w-4 text-[#0EA5E9]" aria-hidden="true" />
+                  <span>{isEn ? 'Browse Full Curriculum' : 'تصفح منهج الدبلومة'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="courses-hero-student-profile-btn"
+                  onClick={() => {
+                    trackEvent('ViewContent', { source: 'courses_hero_student_dashboard' });
+                    onNavigate('/student');
+                  }}
+                  className="inline-flex h-12 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border border-[#0EA5E9]/35 bg-[#0EA5E9]/10 px-5 text-xs font-bold text-[#0284C7] transition-colors hover:bg-[#0EA5E9] hover:text-white dark:text-[#38BDF8]"
+                >
+                  <UserCheck className="h-4 w-4" aria-hidden="true" />
+                  <span>{isEn ? 'Student Profile & Portal' : 'بروفايل ولوحة الطالب'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onOpenLogin}
+                  className="inline-flex h-12 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-semibold text-[#475569] transition-colors hover:text-[#10B981] dark:text-slate-300"
+                >
+                  <span>{isEn ? 'Student Sign In' : 'تسجيل الدخول'}</span>
+                </button>
+              </div>
+            </CoursesRiseUp>
+          </div>
+
+          {/* 4-Column Borderless Hairline USP Strip */}
+          <div className="mt-10 grid grid-cols-1 divide-y divide-slate-200 border-y border-slate-200 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x rtl:lg:divide-x-reverse dark:divide-slate-800 dark:border-slate-800">
+            {SELLING_PILLARS.map((pillar, idx) => {
+              const Icon = pillar.icon;
+              const label = isEn ? pillar.labelEn : pillar.labelAr;
+              const hoverDetail = isEn ? pillar.hoverDetailEn : pillar.hoverDetailAr;
+              return (
+                <div key={pillar.code} className="py-4 sm:px-5 first:sm:ps-0 last:sm:pe-0">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span
+                      dir="ltr"
+                      className="font-mono-num text-[11px] font-bold text-[#0EA5E9]"
+                    >
+                      /{pillar.code}
+                    </span>
+                    <Icon className="h-4 w-4 text-[#10B981]" aria-hidden="true" />
+                  </div>
+                  <CoursesHoverScrollCard
+                    delay={0.14 + idx * 0.05}
+                    testId={`courses-pillar-hover-${idx}`}
+                    className="cursor-pointer rounded-xl px-1 py-1 text-xs font-bold text-[#0F172A] transition-colors hover:text-[#10B981] dark:text-[#F8FAFC]"
+                    primaryContent={
+                      <div className="flex w-full items-center gap-2">
+                        <span className="truncate">{label}</span>
+                      </div>
+                    }
+                    hoverRevealContent={
+                      <div className="flex w-full items-center gap-2 text-[11px] font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                        <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#10B981]" aria-hidden="true" />
+                        <span className="line-clamp-2 leading-snug">{hoverDetail}</span>
+                      </div>
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Real-Time Catalog Totals Strip (Balanced Uniform Symmetrical Cards) */}
+          <CoursesRiseUp immediate delay={0.2} distance={16} testId="courses-hero-catalog-totals-rise">
+            <div
+              data-testid="courses-hero-catalog-totals"
+              aria-label={isEn ? 'Real-Time Course Content Totals' : 'إجماليات المحتوى الفعلي للكورسات'}
+              className="mt-7 grid grid-cols-2 gap-3.5 sm:grid-cols-4 items-stretch"
+            >
+              <div
+                style={{ animationDelay: '0s' }}
+                className="qeshawy-liquid-glass qeshawy-hero-stat-pulse hero-card-lift flex h-full flex-col justify-between rounded-2xl p-4 sm:p-5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#475569] dark:text-slate-300">
+                  <span>{isEn ? 'Active Tracks' : 'المسارات الفعالة'}</span>
+                  <Layers className="h-3.5 w-3.5 shrink-0 text-[#0EA5E9]" aria-hidden="true" />
+                </div>
+                <CountUpKPI
+                  target={liveHeroSnapshot.coursesCount}
+                  durationMs={1050}
+                  startOnMount
+                  className="mt-2 text-xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]"
+                />
+              </div>
+              <div
+                style={{ animationDelay: '0.6s' }}
+                className="qeshawy-liquid-glass qeshawy-hero-stat-pulse hero-card-lift flex h-full flex-col justify-between rounded-2xl p-4 sm:p-5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#475569] dark:text-slate-300">
+                  <span>{isEn ? 'Net Training Hours' : 'صافي الساعات'}</span>
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-[#10B981]" aria-hidden="true" />
+                </div>
+                <CountUpKPI
+                  target={liveHeroSnapshot.netHours}
+                  decimals={Number.isInteger(liveHeroSnapshot.netHours) ? 0 : 1}
+                  suffix="h"
+                  durationMs={1150}
+                  startOnMount
+                  className="mt-2 text-xl font-extrabold text-[#059669] dark:text-[#10B981]"
+                />
+              </div>
+              <div
+                style={{ animationDelay: '1.2s' }}
+                className="qeshawy-liquid-glass qeshawy-hero-stat-pulse hero-card-lift flex h-full flex-col justify-between rounded-2xl p-4 sm:p-5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#475569] dark:text-slate-300">
+                  <span>{isEn ? 'Total Applied Lessons' : 'إجمالي الدروس'}</span>
+                  <BookOpen className="h-3.5 w-3.5 shrink-0 text-[#0EA5E9]" aria-hidden="true" />
+                </div>
+                <CountUpKPI
+                  target={liveHeroSnapshot.totalLessons}
+                  durationMs={1200}
+                  startOnMount
+                  className="mt-2 text-xl font-extrabold text-[#0F172A] dark:text-[#F8FAFC]"
+                />
+              </div>
+              <div
+                style={{ animationDelay: '1.8s' }}
+                className="qeshawy-liquid-glass qeshawy-hero-stat-pulse hero-card-lift flex h-full flex-col justify-between rounded-2xl p-4 sm:p-5"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#475569] dark:text-slate-300">
+                  <span>{isEn ? 'Applied Modules' : 'الوحدات التطبيقية'}</span>
+                  <Award className="h-3.5 w-3.5 shrink-0 text-[#10B981]" aria-hidden="true" />
+                </div>
+                <CountUpKPI
+                  target={liveHeroSnapshot.totalModules}
+                  durationMs={1100}
+                  startOnMount
+                  className="mt-2 text-xl font-extrabold text-[#0284C7] dark:text-[#38BDF8]"
+                />
+              </div>
+            </div>
+          </CoursesRiseUp>
+
+          {/* Student Success Metric Badges (Uniform Height & Symmetry) */}
+          <div
+            data-testid="courses-hero-success-metrics"
+            aria-label={isEn ? 'Student Success Metrics' : 'مؤشرات نجاح المتدربين'}
+            className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3 items-stretch"
+          >
+            {COURSES_HERO_SUCCESS_METRICS.map((metric, idx) => {
+              const timing = computeStaggeredTiming(idx, 1250, 160, 110);
+              const MetricIcon =
+                metric.id === 'active-learners'
+                  ? Users
+                  : metric.id === 'completion-rate'
+                    ? CheckCircle2
+                    : TrendingUp;
+              const enCopy = METRICS_EN_MAP[metric.id];
+              const metricLabel = isEn && enCopy ? enCopy.label : metric.label;
+              const metricSub = isEn && enCopy ? enCopy.sublabel : metric.sublabel;
+
+              const accentStyle =
+                metric.accentColor === 'emerald'
+                  ? {
+                      border:
+                        'border-slate-200/90 hover:border-[#10B981]/60 hover:shadow-[0_18px_38px_-14px_rgba(16,185,129,0.28)] dark:border-[#10B981]/30',
+                      glow: 'bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.14),transparent_68%)]',
+                      iconBg: 'bg-[#10B981]/12 text-[#059669] dark:text-[#10B981] group-hover:scale-110',
+                      numText: 'text-[#059669] dark:text-[#10B981]',
+                    }
+                  : metric.accentColor === 'sky'
+                    ? {
+                        border:
+                          'border-slate-200/90 hover:border-[#0EA5E9]/60 hover:shadow-[0_18px_38px_-14px_rgba(14,165,233,0.28)] dark:border-[#0EA5E9]/30',
+                        glow: 'bg-[radial-gradient(circle_at_top_right,rgba(14,165,233,0.14),transparent_68%)]',
+                        iconBg: 'bg-[#0EA5E9]/12 text-[#0284C7] dark:text-[#38BDF8] group-hover:scale-110',
+                        numText: 'text-[#0284C7] dark:text-[#38BDF8]',
+                      }
+                    : {
+                        border:
+                          'border-slate-200/90 hover:border-[#F59E0B]/60 hover:shadow-[0_18px_38px_-14px_rgba(245,158,11,0.24)] dark:border-[#F59E0B]/30',
+                        glow: 'bg-[radial-gradient(circle_at_top_right,rgba(245,158,11,0.14),transparent_68%)]',
+                        iconBg: 'bg-[#F59E0B]/12 text-[#D97706] dark:text-[#FBBF24] group-hover:scale-110',
+                        numText: 'text-[#D97706] dark:text-[#FBBF24]',
+                      };
+
+              return (
+                <div
+                  key={metric.id}
+                  data-testid={`courses-hero-metric-badge-${metric.id}`}
+                  style={{ animationDelay: `${idx * 0.7}s` }}
+                  className={`qeshawy-liquid-glass qeshawy-hero-badge-pulse hero-card-lift group relative flex h-full flex-col justify-between overflow-hidden rounded-2xl border p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:scale-[1.02] ${accentStyle.border}`}
+                >
+                  <div
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100 ${accentStyle.glow}`}
+                  />
+                  <div className="relative z-10 flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-transform duration-300 ${accentStyle.iconBg}`}
+                    >
+                      <MetricIcon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <span
+                      dir="ltr"
+                      className="font-mono-num text-[10px] font-semibold tracking-wider uppercase text-slate-500 dark:text-slate-400"
+                    >
+                      {metric.badgeTag}
+                    </span>
+                  </div>
+
+                  <div className="relative z-10 mt-3">
+                    <CountUpKPI
+                      target={metric.target}
+                      prefix={metric.prefix}
+                      suffix={metric.suffix}
+                      decimals={metric.decimals}
+                      durationMs={timing.durationMs}
+                      delayMs={timing.delayMs}
+                      startOnMount={false}
+                      showProgressBar
+                      accentAffix={false}
+                      className={`text-2xl font-extrabold tracking-tight sm:text-[26px] ${accentStyle.numText}`}
+                    />
+                    <p className="mt-2 text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      {metricLabel}
+                    </p>
+                    {metricSub && (
+                      <p className="mt-0.5 text-[11px] text-[#475569] dark:text-slate-400">
+                        {metricSub}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Live Course Hours, Lessons & Student Flow Counter (Admin-controlled) */}
+          <CoursesRiseUp immediate delay={0.28} distance={18} testId="courses-hero-live-counter-rise">
+            <CoursesLiveCounterBar />
+          </CoursesRiseUp>
+        </div>
+      </section>
+
+      {/* Post-Hero Live Animated Wave/Prism Background Surface */}
+      <div
+        data-testid="courses-post-hero-wave-surface"
+        className="qeshawy-post-hero-surface relative z-20 isolate"
+      >
         <div
           aria-hidden="true"
           className="pointer-events-none sticky top-0 z-0 h-screen -mb-[100vh] w-full overflow-hidden"
@@ -127,278 +623,174 @@ export function CoursesPage({
           <div className="absolute inset-0 bg-[#F8FAFC]/45 dark:bg-[#090F1D]/55" />
         </div>
 
-        {/* 1. Selling-Point Hero */}
-        <section
-          data-testid="courses-hero"
-          className="relative z-10 overflow-hidden border-b border-[#F8FAFC]/10 bg-[#0F172A] py-16 text-[#F8FAFC] sm:py-20 lg:py-24"
-        >
-          {/* Ambient Emerald & Sky Orbs (no grid lines) */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-28 -right-20 h-96 w-96 rounded-full bg-[#10B981]/18 blur-[110px]"
+        {/* CUSTOM STUDIO SECTIONS — AFTER HERO */}
+        <CustomStudioSectionRenderer
+          sections={getCustomSectionsForSlot(
+            content.general.customSections,
+            'courses',
+            'after-hero'
+          )}
+          onNavigate={onNavigate}
+        />
+
+        {/* FEATURED FLAGSHIP DARK SHOWCASE + UNIFIED CHART + SECTION (01) CURRICULUM */}
+        {isBuiltInSectionVisible(content.general.copyOverrides, 'flagship') && (
+          <LeCurveFlagshipAndCurriculum
+            currency={currency}
+            onOpenCheckout={(planId) => onOpenCheckout(planId)}
           />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -bottom-28 -left-20 h-96 w-96 rounded-full bg-[#0EA5E9]/20 blur-[110px]"
+        )}
+
+        {/* SECTION (02) — UNIFIED COURSE LIBRARY & PAID PROGRAMS */}
+        {isBuiltInSectionVisible(content.general.copyOverrides, 'course-library') && (
+          <LeCurveCourseLibrary
+            currency={currency}
+            onCurrencyChange={onCurrencyChange}
+            activeCategory={activeCategory}
+            recommendedProgramId={recommendedProgramId}
+            onCategoryChange={onCategoryChange}
+            onProgramAction={onProgramAction}
+            onOpenCheckout={onOpenCheckout}
+            onNavigate={onNavigate}
           />
+        )}
 
-          <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-              <div className="lg:col-span-7">
-                <p className="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-[#38BDF8]">
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>مختبر النمو الحديث · مركز الكورسات ودبلومة المسوق الذكي</span>
-                </p>
+        {/* CUSTOM STUDIO SECTIONS — AFTER COURSES */}
+        <CustomStudioSectionRenderer
+          sections={getCustomSectionsForSlot(
+            content.general.customSections,
+            'courses',
+            'after-courses'
+          )}
+          onNavigate={onNavigate}
+        />
 
-                <h1 className="mt-5 text-3xl font-extrabold leading-[1.2] tracking-tight text-[#F8FAFC] sm:text-4xl lg:text-5xl">
-                  تعلّم شراء الإعلانات والنمو{' '}
-                  <span className="text-[#10B981]">بالتطبيق الفعلي</span> لا بالمشاهدة فقط
-                </h1>
+        {/* SECTIONS (03), (04), (05) */}
+        {isBuiltInSectionVisible(content.general.copyOverrides, 'method-lab') && (
+          <LeCurveMethodLabAndOutcomes
+            currency={currency}
+            siteTheme={siteTheme}
+            onCurrencyChange={onCurrencyChange}
+            activeToolTab={activeToolTab}
+            onToolTabChange={onToolTabChange}
+            onLaunchTool={onLaunchTool}
+            onOpenCheckout={(planId) => onOpenCheckout(planId)}
+          />
+        )}
 
-                <p className="mt-5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
-                  برامج عملية مع{' '}
-                  <span className="font-bold" style={{ color: '#029CE2' }}>
-                    م. أحمد القيشاوي
-                  </span>{' '}
-                  مدعومة بأدوات وحاسبات تفاعلية، شيتات تنفيذ جاهزة، تكليفات مقيّمة، و3 حالات
-                  عمل حقيقية من أسواق القاهرة والرياض ودبي.
-                </p>
+        {/* CUSTOM STUDIO SECTIONS — BEFORE PRICING */}
+        <CustomStudioSectionRenderer
+          sections={getCustomSectionsForSlot(
+            content.general.customSections,
+            'courses',
+            'before-pricing'
+          )}
+          onNavigate={onNavigate}
+        />
 
-                {/* Selling Pillars */}
-                <div className="mt-7 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {SELLING_PILLARS.map((pillar) => {
-                    const Icon = pillar.icon;
-                    return (
-                      <div
-                        key={pillar.label}
-                        className="flex items-center gap-2.5 rounded-xl border border-[#F8FAFC]/10 bg-[#F8FAFC]/[0.04] px-3.5 py-2.5 text-xs font-semibold text-slate-200"
-                      >
-                        <Icon className="h-4 w-4 shrink-0 text-[#10B981]" aria-hidden="true" />
-                        <span>{pillar.label}</span>
-                      </div>
-                    );
-                  })}
+        {/* SECTION (06) INDEX STRIP & PRICING + FAQ */}
+        {(isBuiltInSectionVisible(content.general.copyOverrides, 'pricing') ||
+          isBuiltInSectionVisible(content.general.copyOverrides, 'faq')) && (
+          <>
+            <div className="relative z-10 border-t border-slate-800/80 bg-[#0F172A] px-4 pt-10 sm:px-6 lg:px-8">
+              <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                <div className="flex items-center gap-3">
+                  <span dir="ltr" className="font-mono-num text-xs font-bold text-[#10B981]">
+                    (06)
+                  </span>
+                  <span
+                    dir="ltr"
+                    className="font-mono-num text-[11px] font-semibold tracking-[0.16em] text-slate-400 uppercase"
+                  >
+                    INVESTMENT &amp; COHORT PLANS
+                  </span>
                 </div>
-
-                {/* Primary & Secondary CTAs */}
-                <div className="mt-9 flex flex-wrap items-center gap-3.5">
-                  <button
-                    type="button"
-                    data-testid="courses-hero-pricing-cta"
-                    onClick={() => {
-                      trackEvent('ViewContent', {
-                        source: 'courses_hero_pricing_cta',
-                      });
-                      scrollToSection('pricing');
-                    }}
-                    className="inline-flex items-center gap-2.5 whitespace-nowrap rounded-full bg-gradient-to-l from-[#10B981] to-[#0EA5E9] px-7 py-3.5 text-sm font-bold text-[#0F172A] shadow-[0_12px_28px_-10px_rgba(16,185,129,0.55)] transition-all hover:brightness-110 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
-                  >
-                    <span>عرض الباقات والأسعار</span>
-                    <ArrowDown className="h-4 w-4" aria-hidden="true" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => scrollToSection('curriculum')}
-                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#F8FAFC]/20 bg-[#F8FAFC]/[0.06] px-6 py-3.5 text-sm font-semibold text-[#F8FAFC] transition-colors hover:border-[#0EA5E9]/60 hover:bg-[#0EA5E9]/10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0EA5E9]"
-                  >
-                    <BookOpen className="h-4 w-4 text-[#0EA5E9]" aria-hidden="true" />
-                    <span>تصفح منهج الدبلومة</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    data-testid="courses-hero-student-profile-btn"
-                    onClick={() => {
-                      trackEvent('ViewContent', { source: 'courses_hero_student_dashboard' });
-                      onNavigate('/student');
-                    }}
-                    className="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-[#029CE2]/40 bg-[#029CE2]/15 px-5 py-3 text-xs font-bold text-[#38BDF8] transition-colors hover:bg-[#029CE2] hover:text-white cursor-pointer"
-                  >
-                    <UserCheck className="h-4 w-4" aria-hidden="true" />
-                    <span>بروفايل ولوحة الطالب</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={onOpenLogin}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent px-3 py-3 text-xs font-semibold text-slate-300 transition-colors hover:text-[#10B981] cursor-pointer"
-                  >
-                    <span>تسجيل الدخول</span>
-                  </button>
-                </div>
+                <span className="text-xs font-medium text-slate-400">
+                  {isEn
+                    ? 'Flexible Cash & Installment Tracks for the Smart Marketer Diploma'
+                    : 'خطط الاشتراك والدفع المتعددة لدبلومة المسوق الذكي'}
+                </span>
               </div>
+            </div>
 
-              {/* Right Column: Live Diploma Metrics Snapshot Card */}
-              <div className="lg:col-span-5">
-                <div className="rounded-[28px] border border-[#F8FAFC]/14 bg-[#0F172A]/65 p-6 shadow-2xl backdrop-blur-xl sm:p-7">
-                  <div className="flex items-center justify-between border-b border-[#F8FAFC]/10 pb-4">
-                    <div>
+            <PricingFaqFooter
+              currency={currency}
+              onCurrencyChange={onCurrencyChange}
+              advancedTier={advancedTier}
+              onAdvancedTierChange={onAdvancedTierChange}
+              onOpenCheckout={(planId) => onOpenCheckout(planId)}
+              onOpenConsult={onOpenConsult}
+              hideFooter
+            />
+          </>
+        )}
+
+        {/* Clean Bridge Strip to Page 2 (/about) */}
+        {isBuiltInSectionVisible(content.general.copyOverrides, 'about-bridge') && (
+          <section
+            data-testid="courses-to-about-bridge"
+            className="relative z-10 border-t border-slate-200/80 bg-[#F8FAFC] py-14 lg:py-20 dark:border-slate-800/80 dark:bg-[#090F1D]"
+          >
+            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+              <CoursesRiseUp distance={26} testId="courses-bridge-rise">
+                <CoursesHoverScrollStage parallaxRange={[12, -10]} testId="courses-bridge-parallax">
+                  <div className="qeshawy-liquid-glass hero-card-lift flex flex-col items-start justify-between gap-6 rounded-3xl px-6 py-8 sm:px-10 md:flex-row md:items-center">
+                    <div className="max-w-2xl">
                       <p className="text-xs font-semibold text-[#0EA5E9]">
-                        البرنامج الرئيسي · Flagship
+                        {isEn
+                          ? 'Instructor & Founder · Modern Growth Lab'
+                          : 'عن المحاضر ومؤسس مختبر النمو الحديث'}
                       </p>
-                      <h2 className="mt-1 text-lg font-bold text-[#F8FAFC]">
-                        دبلومة المسوق الذكي
+                      <h2 className="mt-1.5 text-xl font-bold text-[#0F172A] sm:text-2xl dark:text-[#F8FAFC]">
+                        {isEn
+                          ? 'Want to explore Eng. Ahmed Qeshawy’s background, credentials & PMO track record?'
+                          : 'حابب تتعرّف أكتر على م. أحمد عمر القيشاوي، خبرته واعتماداته؟'}
                       </h2>
+                      <p className="mt-2 text-sm leading-relaxed text-[#475569] dark:text-slate-300">
+                        {isEn
+                          ? 'Explore the full 2010–2026 journey, international certifications, corporate PMO case studies, and verified graduate testimonials.'
+                          : 'استعرض القصة المهنية الكاملة (2010–2026)، الاعتمادات الدولية، دراسات الحالة للشركات، وآراء المتدربين الموثّقة في الصفحة المخصصة.'}
+                      </p>
                     </div>
-                    <span className="rounded-full border border-[#10B981]/35 bg-[#10B981]/15 px-3 py-1 text-[11px] font-bold text-[#10B981]">
-                      محدّث 2026
-                    </span>
+                    <button
+                      type="button"
+                      data-testid="courses-to-about-btn"
+                      onClick={() => {
+                        trackEvent('ViewContent', {
+                          source: 'courses_to_about_bridge',
+                          target: '/about',
+                        });
+                        onNavigate('/about');
+                      }}
+                      className="group inline-flex shrink-0 cursor-pointer items-center gap-3 whitespace-nowrap rounded-full bg-[#0F172A] ps-6 pe-2 py-2.5 text-sm font-bold text-[#F8FAFC] transition-colors hover:bg-[#10B981] hover:text-[#041310] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981] dark:bg-[#10B981] dark:text-[#041310]"
+                    >
+                      <span>{isEn ? 'About Eng. Qeshawy' : 'عن م. أحمد القيشاوي'}</span>
+                      <span
+                        className={`inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#F8FAFC]/15 text-current transition-transform ${
+                          isEn ? 'group-hover:translate-x-0.5' : 'group-hover:-translate-x-0.5'
+                        }`}
+                      >
+                        <DirectionalArrow className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                    </button>
                   </div>
-
-                  <div className="mt-5 grid grid-cols-2 gap-3">
-                    <div className="rounded-2xl border border-[#F8FAFC]/10 bg-[#F8FAFC]/[0.04] p-4">
-                      <p
-                        dir="ltr"
-                        className="font-mono-num text-2xl font-extrabold text-[#10B981]"
-                      >
-                        {diplomaStats.totalModules}
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-slate-300">
-                        أجزاء تدريبية متكاملة
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-[#F8FAFC]/10 bg-[#F8FAFC]/[0.04] p-4">
-                      <p
-                        dir="ltr"
-                        className="font-mono-num text-2xl font-extrabold text-[#F8FAFC]"
-                      >
-                        {diplomaStats.totalLessons}
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-slate-300">
-                        درس فيديو وتطبيق
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-[#F8FAFC]/10 bg-[#F8FAFC]/[0.04] p-4">
-                      <p
-                        dir="ltr"
-                        className="font-mono-num text-2xl font-extrabold text-[#F8FAFC]"
-                      >
-                        {diplomaStats.totalHours || 15}h
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-slate-300">
-                        محتوى عملي مكثّف
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-[#F8FAFC]/10 bg-[#F8FAFC]/[0.04] p-4">
-                      <p
-                        dir="ltr"
-                        className="font-mono-num text-2xl font-extrabold text-[#F8FAFC]"
-                      >
-                        3
-                      </p>
-                      <p className="mt-1 text-xs font-medium text-slate-300">
-                        حالات عمل حقيقية
-                      </p>
-                    </div>
-                  </div>
-
-                  <ul className="mt-5 space-y-2.5 text-xs text-slate-300">
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#10B981]" />
-                      <span>منهج QESH للتشخيص والتخطيط والتنفيذ والتوسع</span>
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[#10B981]" />
-                      <span>نظام تخرج مقيّم: 25% اختبارات · 30% مهام · 30% مشروع · 15% تفاعل</span>
-                    </li>
-                  </ul>
-                </div>
-              </div>
+                </CoursesHoverScrollStage>
+              </CoursesRiseUp>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
-        {/* 2. Flagship Course — Smart Marketer Diploma (10 Modules / 107 Lessons + Recharts 12-Month ROI Forecast) */}
-        <SmartMarketerDiplomaSection
-          currency={currency}
-          onOpenCheckout={onOpenCheckout}
+        {/* CUSTOM STUDIO SECTIONS — BEFORE FOOTER */}
+        <CustomStudioSectionRenderer
+          sections={getCustomSectionsForSlot(
+            content.general.customSections,
+            'courses',
+            'before-footer'
+          )}
+          onNavigate={onNavigate}
         />
 
-        {/* 3. Hands-On Growth Lab Interactive Tools */}
-        <InteractiveToolsWorkbench
-          currency={currency}
-          siteTheme={siteTheme}
-          onCurrencyChange={onCurrencyChange}
-          activeTab={activeToolTab}
-          onTabChange={onToolTabChange}
-          onOpenCheckout={onOpenCheckout}
-        />
-
-        {/* 4. Other Courses & Specialized Tracks */}
-        <UspAndPrograms
-          activeCategory={activeCategory}
-          recommendedProgramId={recommendedProgramId}
-          onCategoryChange={onCategoryChange}
-          onProgramAction={onProgramAction}
-          onLaunchTool={onLaunchTool}
-        />
-
-        <PaidCoursesSection
-          currency={currency}
-          onCurrencyChange={onCurrencyChange}
-          onOpenCheckout={onOpenCheckout}
-        />
-
-        {/* Process & Methodology Journey */}
-        <AnalyticsAndProcess />
-
-        {/* 5. Glass Pricing (#pricing) + Searchable FAQ + Final Enrollment CTA */}
-        <PricingFaqFooter
-          currency={currency}
-          onCurrencyChange={onCurrencyChange}
-          advancedTier={advancedTier}
-          onAdvancedTierChange={onAdvancedTierChange}
-          onOpenCheckout={onOpenCheckout}
-          onOpenConsult={onOpenConsult}
-          hideFooter
-        />
-
-        {/* Dedicated Student Success Stories Carousel with Verified Quotes & Gradient Border Highlights */}
-        <StudentSuccessStoriesCarousel />
-
-        {/* Student Proof & Verified Graduate Results */}
-        <GraduateTestimonialsSection />
-
-        {/* Clean Bridge Strip to Page 2 (/about — About Eng. Ahmed Qeshawy) */}
-        <section
-          data-testid="courses-to-about-bridge"
-          className="relative z-10 border-t border-slate-200/80 bg-[#F8FAFC] py-12 lg:py-16 dark:border-slate-800/80 dark:bg-[#090F1D]"
-        >
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-col items-start justify-between gap-6 rounded-[28px] border border-slate-200/90 bg-white/90 px-6 py-8 shadow-sm backdrop-blur-md dark:border-[#F8FAFC]/12 dark:bg-[#0F172A]/85 sm:px-10 md:flex-row md:items-center">
-              <div className="max-w-2xl">
-                <p className="text-xs font-semibold text-[#029CE2]">
-                  عن المحاضر ومؤسس مختبر النمو الحديث
-                </p>
-                <h2 className="mt-1.5 text-xl font-bold text-[#0F172A] dark:text-[#F8FAFC] sm:text-2xl">
-                  حابب تتعرّف أكتر على م. أحمد عمر القيشاوي، خبرته واعتماداته؟
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-[#475569] dark:text-slate-300">
-                  استعرض القصة المهنية الكاملة (2010–2026)، الاعتمادات الدولية، دراسات
-                  الحالة للشركات، وآراء المتدربين الموثّقة في الصفحة المخصصة.
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="courses-to-about-btn"
-                onClick={() => {
-                  trackEvent('ViewContent', {
-                    source: 'courses_to_about_bridge',
-                    target: '/about',
-                  });
-                  onNavigate('/about');
-                }}
-                className="inline-flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-full bg-[#0F172A] px-6 py-3.5 text-sm font-bold text-[#F8FAFC] transition-colors hover:bg-[#10B981] hover:text-[#0F172A] dark:bg-[#10B981] dark:text-[#0F172A] dark:hover:brightness-110 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#10B981]"
-              >
-                <span>عن م. أحمد القيشاوي</span>
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* 6. Shared Public Footer (NO Admin links) */}
+        {/* SHARED PUBLIC FOOTER */}
         <SiteFooter
           activePath="/"
           siteTheme={siteTheme}
@@ -409,3 +801,4 @@ export function CoursesPage({
     </main>
   );
 }
+

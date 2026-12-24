@@ -13,9 +13,24 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Activity, Award, BookOpenCheck, TrendingUp } from 'lucide-react';
 import {
+  Activity,
+  Award,
+  BookOpenCheck,
+  CalendarClock,
+  Minus,
+  Plus,
+  Target,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  MAX_VELOCITY_TARGET,
+  MIN_VELOCITY_TARGET,
   buildStudentProgressAnalytics,
+  clampVelocityTarget,
+  computeProjectedCompletion,
+  loadSavedVelocityTarget,
+  saveVelocityTarget,
   type AnalyticsTimeRange,
 } from '../lib/studentAnalytics';
 import type { StudentPortalState } from '../lib/studentPortal';
@@ -37,22 +52,70 @@ const TIME_RANGES: Array<{ id: AnalyticsTimeRange; labelAr: string }> = [
   { id: '8w', labelAr: 'آخر 8 أسابيع' },
 ];
 
+const VELOCITY_PRESETS = [1.5, 3.0, 5.0, 8.0];
+
 /**
  * Real-time Student Progress Analytics Chart powered by Recharts.
  * Reacts live whenever the student completes a module/lesson, submits an assignment,
  * or enrolls in a new course — displaying completed modules, assignment scores,
- * and learning velocity over time.
+ * learning velocity over time, and a customized learning velocity target setter
+ * with live projected completion date forecasting.
  */
 export function StudentProgressAnalyticsChart({
   portal,
 }: StudentProgressAnalyticsChartProps) {
   const [viewMode, setViewMode] = useState<ChartViewMode>('combined');
   const [timeRange, setTimeRange] = useState<AnalyticsTimeRange>('8w');
+  const [targetVelocity, setTargetVelocity] = useState<number>(() =>
+    loadSavedVelocityTarget()
+  );
 
   const analytics = useMemo(
     () => buildStudentProgressAnalytics(portal, timeRange),
     [portal, timeRange]
   );
+
+  const forecast = useMemo(
+    () =>
+      computeProjectedCompletion({
+        totalCompletedModules: analytics.totalCompletedModules,
+        totalModules: analytics.totalModules,
+        targetVelocityPerWeek: targetVelocity,
+        currentVelocityPerWeek: analytics.currentVelocityPerWeek,
+      }),
+    [
+      analytics.totalCompletedModules,
+      analytics.totalModules,
+      analytics.currentVelocityPerWeek,
+      targetVelocity,
+    ]
+  );
+
+  const handleSetTargetVelocity = (nextRaw: number) => {
+    const normalized = saveVelocityTarget(clampVelocityTarget(nextRaw));
+    setTargetVelocity(normalized);
+  };
+
+  const paceMeta =
+    forecast.paceStatus === 'completed'
+      ? {
+          labelAr: 'تم إكمال جميع الدروس المسجلة',
+          toneClass: 'text-[#059669] dark:text-[#34D399]',
+        }
+      : forecast.paceStatus === 'ahead'
+        ? {
+            labelAr: `متقدّم عن الهدف (+${forecast.paceGapPerWeek} درس/أسبوع)`,
+            toneClass: 'text-[#059669] dark:text-[#34D399]',
+          }
+        : forecast.paceStatus === 'on-track'
+          ? {
+              labelAr: 'على المسار الصحيح نحو تاريخ الإكمال',
+              toneClass: 'text-[#029CE2]',
+            }
+          : {
+              labelAr: `أبطأ من الهدف بـ ${Math.abs(forecast.paceGapPerWeek)} درس/أسبوع`,
+              toneClass: 'text-amber-600 dark:text-amber-400',
+            };
 
   return (
     <section
@@ -200,6 +263,131 @@ export function StudentProgressAnalyticsChart({
         </div>
       </div>
 
+      {/* Customized Learning Velocity Target Setter + Projected Completion Date */}
+      <div
+        data-testid="velocity-target-control"
+        className="mt-4 grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/85 bg-white/85 p-4 lg:grid-cols-12 lg:items-center dark:border-slate-800 dark:bg-slate-900/75"
+      >
+        <div className="lg:col-span-7">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor="student-velocity-target-slider"
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+            >
+              <Target className="h-4 w-4 text-[#029CE2]" aria-hidden="true" />
+              <span>هدف سرعة التعلّم الأسبوعي (مخصّص)</span>
+            </label>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="velocity-target-dec"
+                aria-label="تقليل هدف سرعة التعلم بمقدار نصف درس"
+                onClick={() => handleSetTargetVelocity(targetVelocity - 0.5)}
+                disabled={targetVelocity <= MIN_VELOCITY_TARGET}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0F172A] transition-colors hover:border-[#029CE2] hover:text-[#029CE2] disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <span
+                dir="ltr"
+                data-testid="velocity-target-value"
+                className="font-mono-num min-w-[78px] rounded-lg bg-[#0F172A] px-2.5 py-1 text-center text-xs font-extrabold text-[#F8FAFC] dark:bg-[#029CE2]"
+              >
+                {targetVelocity.toFixed(1)} / wk
+              </span>
+              <button
+                type="button"
+                data-testid="velocity-target-inc"
+                aria-label="زيادة هدف سرعة التعلم بمقدار نصف درس"
+                onClick={() => handleSetTargetVelocity(targetVelocity + 0.5)}
+                disabled={targetVelocity >= MAX_VELOCITY_TARGET}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-[#0F172A] transition-colors hover:border-[#029CE2] hover:text-[#029CE2] disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <input
+              id="student-velocity-target-slider"
+              data-testid="velocity-target-slider"
+              type="range"
+              dir="ltr"
+              min={MIN_VELOCITY_TARGET}
+              max={MAX_VELOCITY_TARGET}
+              step={0.5}
+              value={targetVelocity}
+              onChange={(e) => handleSetTargetVelocity(Number(e.target.value))}
+              aria-label="تحديد هدف سرعة التعلم الأسبوعي بالدرس"
+              className="h-2 w-full flex-1 cursor-pointer accent-[#029CE2]"
+            />
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {VELOCITY_PRESETS.map((presetVal) => {
+                const active = Math.abs(targetVelocity - presetVal) < 0.01;
+                return (
+                  <button
+                    key={presetVal}
+                    type="button"
+                    data-testid={`velocity-preset-${presetVal}`}
+                    onClick={() => handleSetTargetVelocity(presetVal)}
+                    className={`font-mono-num cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-bold transition-colors ${
+                      active
+                        ? 'border-[#029CE2] bg-[#029CE2] text-white'
+                        : 'border-slate-200 bg-slate-50 text-[#475569] hover:border-[#029CE2]/60 hover:text-[#0F172A] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {presetVal.toFixed(1)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Live Projected Completion Date Panel */}
+        <div className="flex flex-col justify-between rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-4 py-3 lg:col-span-5 dark:border-slate-800 dark:bg-slate-950/70">
+          <div className="flex items-center justify-between gap-2 text-xs text-[#475569] dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5 font-semibold">
+              <CalendarClock className="h-3.5 w-3.5 text-[#029CE2]" aria-hidden="true" />
+              <span>تاريخ الإكمال المتوقّع</span>
+            </span>
+            <span className="font-mono-num text-[11px] font-bold text-[#64748B] dark:text-slate-400">
+              {forecast.isCompleted
+                ? '0 دروس متبقية'
+                : `${forecast.remainingModules} درس · ~${forecast.daysRemainingAtTarget} يوم`}
+            </span>
+          </div>
+
+          <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
+            <p
+              data-testid="projected-completion-date"
+              className="text-base font-extrabold text-[#0F172A] dark:text-[#F8FAFC]"
+            >
+              {forecast.projectedDateLabelAr}
+            </p>
+            {!forecast.isCompleted && (
+              <span
+                dir="ltr"
+                data-testid="projected-completion-iso"
+                className="font-mono-num text-[11px] font-semibold text-[#64748B] dark:text-slate-400"
+              >
+                {forecast.projectedDateIso}
+              </span>
+            )}
+          </div>
+
+          <p
+            data-testid="projected-completion-status"
+            className={`mt-1 text-[11px] font-bold ${paceMeta.toneClass}`}
+          >
+            {paceMeta.labelAr}
+          </p>
+        </div>
+      </div>
+
       {/* SVG Series Legend (immune to CSS color remapping) */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-[#475569] dark:text-slate-300">
         <div className="flex flex-wrap items-center gap-4">
@@ -314,6 +502,13 @@ export function StudentProgressAnalyticsChart({
                 connectNulls
                 isAnimationActive={false}
               />
+              <ReferenceLine
+                yAxisId="left"
+                y={targetVelocity}
+                stroke="#0EA5E9"
+                strokeDasharray="4 4"
+                strokeWidth={1.5}
+              />
               <Bar
                 yAxisId="left"
                 dataKey="learningVelocity"
@@ -365,10 +560,16 @@ export function StudentProgressAnalyticsChart({
                 }}
               />
               <ReferenceLine
-                y={2.5}
+                y={targetVelocity}
                 stroke="#029CE2"
                 strokeDasharray="4 4"
-                label={{ value: 'الوتيرة المستهدفة', position: 'insideTopRight', fill: '#029CE2', fontSize: 10 }}
+                strokeWidth={2}
+                label={{
+                  value: `الهدف المخصّص (${targetVelocity.toFixed(1)})`,
+                  position: 'insideTopRight',
+                  fill: '#029CE2',
+                  fontSize: 10,
+                }}
               />
               <Area
                 type="monotone"

@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Clapperboard,
   ExternalLink,
+  EyeOff,
   Film,
+  Image as ImageIcon,
   Link2,
   Lock,
   Plus,
@@ -27,6 +30,12 @@ import {
   type VideoLessonItem,
   type VideosSectionData,
 } from '../lib/siteContent';
+import {
+  resolveVideoThumbnail,
+  uploadImageAssetFile,
+  type VideoThumbnailMode,
+  type VideoThumbnailPosition,
+} from '../lib/videoThumbnail';
 
 interface AdminMediaVideosPanelProps {
   videosDraft: VideosSectionData;
@@ -49,6 +58,7 @@ export function AdminMediaVideosPanel({
 }: AdminMediaVideosPanelProps) {
   const [tierFilter, setTierFilter] = useState<'all' | 'free' | 'paid'>('all');
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [uploadingThumbId, setUploadingThumbId] = useState<string | null>(null);
 
   // Quick Upload Video State
   const [uploadTitle, setUploadTitle] = useState('');
@@ -58,6 +68,11 @@ export function AdminMediaVideosPanel({
   const [uploadLinkedCourseId, setUploadLinkedCourseId] = useState<string>(
     paidCourses[0]?.id ?? ''
   );
+  const [uploadThumbMode, setUploadThumbMode] =
+    useState<VideoThumbnailMode>('first-frame');
+  const [uploadThumbUrl, setUploadThumbUrl] = useState('');
+  const [uploadThumbPos, setUploadThumbPos] =
+    useState<VideoThumbnailPosition>('center');
 
   // Quick Add Reel by Link State
   const [reelUrl, setReelUrl] = useState('');
@@ -87,6 +102,89 @@ export function AdminMediaVideosPanel({
     [reelUrl]
   );
 
+  const handleUploadNewVideoCover = async (file: File) => {
+    setUploadingThumbId('__new__');
+    try {
+      const url = await uploadImageAssetFile(file);
+      setUploadThumbUrl(url);
+      setUploadThumbMode('custom');
+      onToast('Custom video cover uploaded and attached!');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Cover upload failed.');
+    } finally {
+      setUploadingThumbId(null);
+    }
+  };
+
+  const handleUploadExistingVideoCover = async (
+    originalIdx: number,
+    lessonId: string,
+    file: File
+  ) => {
+    setUploadingThumbId(lessonId);
+    try {
+      const url = await uploadImageAssetFile(file);
+      onChange((prev) => ({
+        ...prev,
+        lessons: prev.lessons.map((item, i) =>
+          i === originalIdx
+            ? {
+                ...item,
+                image: url,
+                thumbnailMode: 'custom',
+              }
+            : item
+        ),
+      }));
+      onToast('Custom thumbnail uploaded! Click "Publish Videos & Reels" to apply live.');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Thumbnail upload failed.');
+    } finally {
+      setUploadingThumbId(null);
+    }
+  };
+
+  const handleSetLessonThumbnailMode = (
+    originalIdx: number,
+    mode: VideoThumbnailMode
+  ) => {
+    onChange((prev) => ({
+      ...prev,
+      lessons: prev.lessons.map((item, i) => {
+        if (i !== originalIdx) return item;
+        return {
+          ...item,
+          thumbnailMode: mode,
+          image:
+            mode === 'none'
+              ? ''
+              : mode === 'custom' && !item.image
+                ? MEDIA_ASSETS.ytAttribution
+                : item.image,
+        };
+      }),
+    }));
+    const label =
+      mode === 'custom'
+        ? 'Custom Cover'
+        : mode === 'first-frame'
+          ? 'First Video Frame'
+          : 'No Thumbnail (Cover Removed)';
+    onToast(`Thumbnail mode set to: ${label}. Click "Publish Videos & Reels" to apply live.`);
+  };
+
+  const handleSetLessonThumbnailPosition = (
+    originalIdx: number,
+    position: VideoThumbnailPosition
+  ) => {
+    onChange((prev) => ({
+      ...prev,
+      lessons: prev.lessons.map((item, i) =>
+        i === originalIdx ? { ...item, thumbnailPosition: position } : item
+      ),
+    }));
+  };
+
   const handleUploadVideoFile = async (file: File) => {
     setUploadingVideo(true);
     try {
@@ -107,6 +205,13 @@ export function AdminMediaVideosPanel({
       }
 
       const fallbackTitle = file.name.replace(/\.[^.]+$/, '');
+      const resolvedImage =
+        uploadThumbMode === 'custom'
+          ? uploadThumbUrl.trim() || MEDIA_ASSETS.ytAttribution
+          : uploadThumbMode === 'none'
+            ? ''
+            : '';
+
       const newVideo: VideoLessonItem = {
         id: `vid-upload-${Date.now()}`,
         title: uploadTitle.trim() || fallbackTitle || 'فيديو مرفوع جديد',
@@ -119,11 +224,13 @@ export function AdminMediaVideosPanel({
           uploadTier === 'paid'
             ? 'فيديو تدريبي مدفوع مرفوع مباشرة من لوحة تحكم القيشاوي.'
             : 'فيديو تعليمي مجاني مرفوع مباشرة للتشغيل الفوري على الموقع.',
-        image: MEDIA_ASSETS.ytAttribution,
+        image: resolvedImage,
         url: json.url,
         accessTier: uploadTier,
         sourceType: 'upload',
         linkedCourseId: uploadTier === 'paid' ? uploadLinkedCourseId || undefined : undefined,
+        thumbnailMode: uploadThumbMode,
+        thumbnailPosition: uploadThumbPos,
       };
 
       onChange((prev) => ({
@@ -131,6 +238,7 @@ export function AdminMediaVideosPanel({
         lessons: [newVideo, ...prev.lessons],
       }));
       setUploadTitle('');
+      setUploadThumbUrl('');
       onToast(
         `Video uploaded (${uploadTier === 'paid' ? 'Paid VIP' : 'Free'})! Click "Publish Videos & Reels" to apply live.`
       );
@@ -200,16 +308,16 @@ export function AdminMediaVideosPanel({
       data-testid="admin-media-videos-panel"
       className="flex flex-col gap-4"
     >
-      {/* 1. UPLOAD VIDEO + FREE/PAID CLASSIFICATION */}
+      {/* 1. UPLOAD VIDEO + THUMBNAIL COVER CUSTOMIZER + FREE/PAID CLASSIFICATION */}
       <div className="cb-pane p-5 flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-[15px] font-bold">
               <UploadCloud size={16} className="text-[var(--cb-primary)]" aria-hidden="true" />
-              <span>Upload Videos &amp; Separate Free vs. Paid (VIP)</span>
+              <span>Upload Videos, Customize Thumbnails &amp; Separate Free vs. Paid (VIP)</span>
             </h2>
             <p className="cb-muted text-xs">
-              Upload MP4 / WebM / MOV files directly to your website media library and classify every lesson as Free or Paid VIP.
+              Upload MP4 / WebM / MOV files directly, choose a Custom Cover, First Video Frame, or Remove Thumbnail completely, and classify Free vs. Paid VIP.
             </p>
           </div>
           <button
@@ -287,6 +395,97 @@ export function AdminMediaVideosPanel({
             </label>
           </div>
 
+          {/* Thumbnail / Cover Mode Selector for Newly Uploaded Videos */}
+          <div className="grid gap-2 rounded-xl border border-[var(--cb-line)] bg-[var(--cb-surface)] p-3 md:col-span-12">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold">
+                Thumbnail / Cover Mode
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  data-testid="upload-thumb-mode-custom"
+                  onClick={() => setUploadThumbMode('custom')}
+                  className={`cb-btn cb-btn-sm text-[11px] ${
+                    uploadThumbMode === 'custom' ? 'cb-btn-ink' : ''
+                  }`}
+                >
+                  <ImageIcon size={12} aria-hidden="true" />
+                  <span>Custom Cover</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="upload-thumb-mode-first-frame"
+                  onClick={() => setUploadThumbMode('first-frame')}
+                  className={`cb-btn cb-btn-sm text-[11px] ${
+                    uploadThumbMode === 'first-frame' ? 'cb-btn-ink' : ''
+                  }`}
+                >
+                  <Clapperboard size={12} aria-hidden="true" />
+                  <span>First Video Frame</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="upload-thumb-mode-none"
+                  onClick={() => {
+                    setUploadThumbMode('none');
+                    setUploadThumbUrl('');
+                  }}
+                  className={`cb-btn cb-btn-sm text-[11px] ${
+                    uploadThumbMode === 'none' ? 'cb-btn-ink' : ''
+                  }`}
+                >
+                  <EyeOff size={12} aria-hidden="true" />
+                  <span>No Thumbnail</span>
+                </button>
+              </div>
+            </div>
+
+            {uploadThumbMode === 'custom' && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+                <input
+                  data-testid="upload-thumb-url-input"
+                  className="cb-input h-9 text-xs sm:col-span-6"
+                  placeholder="Paste cover image URL or upload PNG/JPG/WebP"
+                  value={uploadThumbUrl}
+                  onChange={(e) => setUploadThumbUrl(e.target.value)}
+                />
+                <select
+                  aria-label="Cover Framing Position"
+                  className="cb-input h-9 text-xs sm:col-span-3"
+                  value={uploadThumbPos}
+                  onChange={(e) =>
+                    setUploadThumbPos(e.target.value as VideoThumbnailPosition)
+                  }
+                >
+                  <option value="center">Framing: Center</option>
+                  <option value="top">Framing: Top</option>
+                  <option value="bottom">Framing: Bottom</option>
+                </select>
+                <label
+                  className={`cb-btn cb-btn-sm justify-center cursor-pointer sm:col-span-3 ${
+                    uploadingThumbId === '__new__' ? 'opacity-60 pointer-events-none' : ''
+                  }`}
+                >
+                  <UploadCloud size={13} aria-hidden="true" />
+                  <span>
+                    {uploadingThumbId === '__new__' ? 'Uploading…' : 'Upload Cover'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleUploadNewVideoCover(f);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
           {uploadTier === 'paid' && (
             <label className="grid gap-1 md:col-span-6">
               <span className="cb-faint text-[11px] font-semibold">
@@ -350,26 +549,57 @@ export function AdminMediaVideosPanel({
           </div>
         </div>
 
-        {/* Separated Video Cards Grid */}
+        {/* Separated Video Cards Grid with Inline Thumbnail Cover Customizer */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {visibleLessons.map(({ lesson, originalIdx }) => {
             const isPaid = lesson.accessTier === 'paid';
+            const safeVideoUrl = sanitizeUrl(lesson.url, '');
+            const normalizedCustom = lesson.image?.trim()
+              ? sanitizeUrl(
+                  normalizeLegacyMediaThumb(lesson.image, MEDIA_ASSETS.ytAttribution),
+                  MEDIA_ASSETS.ytAttribution
+                )
+              : '';
+            const resolvedThumb = resolveVideoThumbnail({
+              videoUrl: safeVideoUrl,
+              thumbnailUrl: normalizedCustom,
+              thumbnailMode: lesson.thumbnailMode,
+              thumbnailPosition: lesson.thumbnailPosition,
+            });
+            const activeMode = lesson.thumbnailMode ?? resolvedThumb.mode;
+
             return (
               <div
                 key={lesson.id}
                 data-testid={`admin-video-card-${lesson.id}`}
+                data-thumbnail-mode={activeMode}
                 className="flex flex-col justify-between overflow-hidden rounded-[18px] bg-[var(--cb-surface-2)] shadow-[inset_0_0_0_1px_var(--cb-line)]"
               >
                 <div>
-                  <div className="relative aspect-video bg-slate-200">
-                    <img
-                      src={sanitizeUrl(
-                        normalizeLegacyMediaThumb(lesson.image, MEDIA_ASSETS.ytAttribution),
-                        MEDIA_ASSETS.ytAttribution
-                      )}
-                      alt={lesson.title}
-                      className="h-full w-full object-cover"
-                    />
+                  <div className="relative aspect-video bg-slate-900">
+                    {resolvedThumb.mode === 'none' ? (
+                      <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 text-slate-300">
+                        <EyeOff size={22} className="text-emerald-400" aria-hidden="true" />
+                        <span className="mt-1.5 text-[11px] font-bold">No Thumbnail</span>
+                      </div>
+                    ) : resolvedThumb.mode === 'first-frame' &&
+                      resolvedThumb.firstFrameVideoUrl ? (
+                      <video
+                        src={resolvedThumb.firstFrameVideoUrl}
+                        preload="metadata"
+                        muted
+                        playsInline
+                        style={{ objectPosition: resolvedThumb.objectPosition }}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <img
+                        src={resolvedThumb.imageUrl || MEDIA_ASSETS.ytAttribution}
+                        alt={lesson.title}
+                        style={{ objectPosition: resolvedThumb.objectPosition }}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
                     <span
                       className={`absolute top-2 right-2 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                         isPaid
@@ -380,11 +610,13 @@ export function AdminMediaVideosPanel({
                       {isPaid ? <Lock size={10} /> : <Unlock size={10} />}
                       <span>{isPaid ? 'PAID VIP' : 'FREE'}</span>
                     </span>
-                    {lesson.sourceType === 'upload' && (
-                      <span className="absolute top-2 left-2 rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-                        Uploaded File
-                      </span>
-                    )}
+                    <span className="absolute top-2 left-2 rounded-full bg-slate-950/80 px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                      {activeMode === 'custom'
+                        ? 'Custom Cover'
+                        : activeMode === 'first-frame'
+                          ? 'First Video Frame'
+                          : 'No Thumbnail'}
+                    </span>
                     <span className="absolute bottom-2 left-2 rounded-md bg-slate-950/80 px-2 py-0.5 text-[11px] font-bold text-white">
                       {lesson.duration}
                     </span>
@@ -399,6 +631,73 @@ export function AdminMediaVideosPanel({
                     <p dir="rtl" className="cb-muted mt-1 line-clamp-2 text-xs">
                       {lesson.summary}
                     </p>
+
+                    {/* Quick Inline Thumbnail Customizer Bar */}
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--cb-line)] bg-[var(--cb-surface)] p-2">
+                      <label
+                        data-testid={`admin-video-upload-cover-${lesson.id}`}
+                        className={`cb-btn cb-btn-sm text-[10px] cursor-pointer ${
+                          activeMode === 'custom' ? 'cb-btn-ink' : ''
+                        } ${uploadingThumbId === lesson.id ? 'opacity-60 pointer-events-none' : ''}`}
+                      >
+                        <ImageIcon size={11} aria-hidden="true" />
+                        <span>
+                          {uploadingThumbId === lesson.id ? 'Uploading…' : 'Upload Cover'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUploadExistingVideoCover(originalIdx, lesson.id, f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        data-testid={`admin-video-first-frame-${lesson.id}`}
+                        onClick={() => handleSetLessonThumbnailMode(originalIdx, 'first-frame')}
+                        className={`cb-btn cb-btn-sm text-[10px] ${
+                          activeMode === 'first-frame' ? 'cb-btn-ink' : ''
+                        }`}
+                      >
+                        <Clapperboard size={11} aria-hidden="true" />
+                        <span>First Video Frame</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        data-testid={`admin-video-remove-thumb-${lesson.id}`}
+                        onClick={() => handleSetLessonThumbnailMode(originalIdx, 'none')}
+                        className={`cb-btn cb-btn-sm text-[10px] ${
+                          activeMode === 'none' ? 'cb-btn-ink' : ''
+                        }`}
+                      >
+                        <EyeOff size={11} aria-hidden="true" />
+                        <span>Remove Thumbnail</span>
+                      </button>
+
+                      {activeMode === 'custom' && (
+                        <select
+                          aria-label="Cover position"
+                          className="cb-input h-7 px-2 text-[10px]"
+                          value={lesson.thumbnailPosition ?? 'center'}
+                          onChange={(e) =>
+                            handleSetLessonThumbnailPosition(
+                              originalIdx,
+                              e.target.value as VideoThumbnailPosition
+                            )
+                          }
+                        >
+                          <option value="center">Center</option>
+                          <option value="top">Top</option>
+                          <option value="bottom">Bottom</option>
+                        </select>
+                      )}
+                    </div>
                   </div>
                 </div>
 

@@ -19,6 +19,7 @@ import {
   AppErrorBoundary,
   SiteContentProvider,
 } from './context/SiteContentContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import {
   AUDIENCE_SEGMENTS,
   AudienceSegment,
@@ -44,6 +45,11 @@ import {
   resolvePublicPage,
   type PublicRoutePath,
 } from './lib/publicRoutes';
+import {
+  loadStudentPortalState,
+  unlockCoursesAfterPayment,
+  type CheckoutPlanTargetId,
+} from './lib/studentPortal';
 
 function isAdminPath(pathname?: string): boolean {
   if (typeof window === 'undefined') return false;
@@ -63,6 +69,7 @@ function getInitialPathname(): string {
 }
 
 function QeshawyAppShell() {
+  const { dir } = useLanguage();
   const [currentPathname, setCurrentPathname] = useState<string>(() =>
     getInitialPathname()
   );
@@ -92,6 +99,13 @@ function QeshawyAppShell() {
   const [checkoutPlanId, setCheckoutPlanId] = useState<
     CheckoutPlan['id'] | null
   >(null);
+  const [checkoutPaidCourseContext, setCheckoutPaidCourseContext] = useState<{
+    paidCourseId: string;
+    title: string;
+  } | null>(null);
+  const [focusedStudentCourseId, setFocusedStudentCourseId] = useState<string | null>(
+    null
+  );
   const [consultService, setConsultService] = useState<string | null>(null);
   const [vslOpen, setVslOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -233,6 +247,41 @@ function QeshawyAppShell() {
     });
   }, [onAdminRoute, activePublicPage]);
 
+  // Auto-unlock course when returning from external payment gateway (?paid_course=... or ?payment_status=success)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paidCourse = params.get('paid_course')?.trim();
+    const paymentStatus = params.get('payment_status')?.trim().toLowerCase();
+    const planParam = params.get('plan')?.trim() as CheckoutPlanTargetId | undefined;
+    const hasValidPlan =
+      planParam === 'starter-toolkit' ||
+      planParam === 'advanced-self' ||
+      planParam === 'advanced-cohort';
+
+    if (paidCourse || (paymentStatus === 'success' && hasValidPlan)) {
+      const unlockRes = unlockCoursesAfterPayment(loadStudentPortalState(), {
+        paidCourseId: paidCourse || undefined,
+        planId: hasValidPlan ? planParam : undefined,
+        linkedCheckoutPlanId: hasValidPlan ? planParam : undefined,
+        orderId: params.get('order_id')?.trim() || undefined,
+      });
+      setFocusedStudentCourseId(unlockRes.primaryCourseId);
+      params.delete('paid_course');
+      params.delete('payment_status');
+      params.delete('plan');
+      params.delete('order_id');
+      const nextSearch = params.toString();
+      const nextUrl = `/student${nextSearch ? `?${nextSearch}` : ''}`;
+      window.history.replaceState({}, '', nextUrl);
+      setCurrentPathname('/student');
+    }
+  }, []);
+
+  const handleClearFocusedCourse = useCallback(() => {
+    setFocusedStudentCourseId(null);
+  }, []);
+
   if (onAdminRoute) {
     return (
       <CorbelAdminDashboard
@@ -250,13 +299,26 @@ function QeshawyAppShell() {
           siteTheme={siteTheme}
           onToggleTheme={handleToggleSiteTheme}
           onBackToSite={() => navigateTo('/')}
-          onOpenCheckout={(planId) => setCheckoutPlanId(planId)}
+          onOpenCheckout={(planId) => {
+            setCheckoutPaidCourseContext(null);
+            setCheckoutPlanId(planId);
+          }}
+          initialFocusedCourseId={focusedStudentCourseId}
+          onClearFocusedCourse={handleClearFocusedCourse}
         />
         <CheckoutModal
           planId={checkoutPlanId}
           currency={currency}
           onCurrencyChange={setCurrency}
-          onClose={() => setCheckoutPlanId(null)}
+          paidCourseContext={checkoutPaidCourseContext}
+          onEnterUnlockedCourses={(primaryId) => {
+            setFocusedStudentCourseId(primaryId || 'growth-masterclass');
+            navigateTo('/student');
+          }}
+          onClose={() => {
+            setCheckoutPlanId(null);
+            setCheckoutPaidCourseContext(null);
+          }}
         />
       </>
     );
@@ -308,7 +370,7 @@ function QeshawyAppShell() {
 
   return (
     <div
-      dir="rtl"
+      dir={dir}
       data-btt-visible={scrollSync.backToTopVisible ? 'true' : 'false'}
       className="qeshawy-site min-h-screen bg-[#F8FAFC] text-[#0F172A] dark:bg-[#090F1D] dark:text-[#F8FAFC] transition-colors duration-300"
     >
@@ -349,7 +411,10 @@ function QeshawyAppShell() {
           advancedTier={advancedTier}
           onAdvancedTierChange={setAdvancedTier}
           siteTheme={siteTheme}
-          onOpenCheckout={(planId) => setCheckoutPlanId(planId)}
+          onOpenCheckout={(planId, paidCtx) => {
+            setCheckoutPaidCourseContext(paidCtx ?? null);
+            setCheckoutPlanId(planId);
+          }}
           onOpenConsult={(srv) => setConsultService(srv)}
           onOpenLogin={() => setLoginOpen(true)}
           onNavigate={navigateTo}
@@ -377,7 +442,15 @@ function QeshawyAppShell() {
         planId={checkoutPlanId}
         currency={currency}
         onCurrencyChange={setCurrency}
-        onClose={() => setCheckoutPlanId(null)}
+        paidCourseContext={checkoutPaidCourseContext}
+        onEnterUnlockedCourses={(primaryId) => {
+          setFocusedStudentCourseId(primaryId || 'growth-masterclass');
+          navigateTo('/student');
+        }}
+        onClose={() => {
+          setCheckoutPlanId(null);
+          setCheckoutPaidCourseContext(null);
+        }}
       />
 
       <ConsultModal
@@ -408,9 +481,11 @@ function QeshawyAppShell() {
 export default function App() {
   return (
     <AppErrorBoundary>
-      <SiteContentProvider>
-        <QeshawyAppShell />
-      </SiteContentProvider>
+      <LanguageProvider>
+        <SiteContentProvider>
+          <QeshawyAppShell />
+        </SiteContentProvider>
+      </LanguageProvider>
     </AppErrorBoundary>
   );
 }

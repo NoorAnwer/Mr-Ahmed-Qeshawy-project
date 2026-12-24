@@ -34,6 +34,7 @@ import {
   mergeSiteSection,
 } from '../lib/siteContent';
 import { applyWebsitePaletteToDocument } from '../lib/siteThemePalette';
+import { applySiteTypographyToDocument } from '../lib/siteStudio';
 
 interface SiteContentContextValue {
   content: SiteContent;
@@ -131,6 +132,10 @@ export function SiteContentProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     applyWebsitePaletteToDocument(content.general.sitePalette);
   }, [content.general.sitePalette]);
+
+  useEffect(() => {
+    applySiteTypographyToDocument(content.general.typography);
+  }, [content.general.typography]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (nextUser) => {

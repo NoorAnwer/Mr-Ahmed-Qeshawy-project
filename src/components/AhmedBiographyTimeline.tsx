@@ -66,7 +66,7 @@ export function AhmedBiographyTimeline() {
         <motion.div
           initial={reduceMotion ? false : { opacity: 0, y: 24 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
+          viewport={{ once: true, amount: 'some' }}
           transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
           className="mx-auto max-w-3xl text-center"
         >
@@ -186,7 +186,7 @@ export function AhmedBiographyTimeline() {
                     <motion.div
                       initial={reduceMotion ? false : { opacity: 0, x: isEven ? -22 : 22 }}
                       whileInView={{ opacity: 1, x: 0 }}
-                      viewport={{ once: true, amount: 0.25 }}
+                      viewport={{ once: true, amount: 'some' }}
                       transition={{ duration: 0.6, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
                       className={`max-w-xs ${isEven ? 'text-right' : 'text-left'}`}
                     >
@@ -218,13 +218,13 @@ export function AhmedBiographyTimeline() {
                           }
                     }
                     whileInView={{ opacity: 1, y: 0, x: 0, scale: 1 }}
-                    viewport={{ once: true, amount: 0.18 }}
+                    viewport={{ once: true, amount: 'some' }}
                     transition={{
                       duration: 0.68,
                       delay: 0.05,
                       ease: [0.16, 1, 0.3, 1],
                     }}
-                    className={`qeshawy-glass-panel mr-12 rounded-[26px] p-6 sm:p-7 lg:mr-0 ${
+                    className={`qeshawy-liquid-glass hero-card-lift mr-12 rounded-[26px] p-6 sm:p-7 lg:mr-0 ${
                       isEven ? 'lg:order-1' : 'lg:order-2'
                     }`}
                   >

@@ -28,6 +28,7 @@ import {
 import { useSiteContent } from '../context/SiteContentContext';
 import { BlurFadeIn } from './MotionPrimitives';
 import { RegionalTrustBadges } from './RegionalTrustBadges';
+import { CoursesCertificateModal } from './CoursesCertificateModal';
 import { trackEvent } from '../lib/tracking';
 
 interface UspAndProgramsProps {
@@ -65,6 +66,7 @@ export function UspAndPrograms({
   const [expandedModuleKey, setExpandedModuleKey] = useState<string>('growth-masterclass-M01');
   const [catalogQuery, setCatalogQuery] = useState<string>('');
   const [selectedTags, setSelectedTags] = useState<CourseTagId[]>([]);
+  const [certPreviewCourseId, setCertPreviewCourseId] = useState<string | null>(null);
 
   const visiblePrograms = useMemo(
     () =>
@@ -314,21 +316,35 @@ export function UspAndPrograms({
                     </div>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-[#059669] border border-emerald-200/70">
+                  <div className="mt-4 flex items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-[#059669] border border-emerald-200/70">
                     <span className="inline-flex items-center gap-1.5">
                       <Award className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>معتمد • شهادة Special Course موثقة</span>
                     </span>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onLaunchTool('grader')}
-                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#0F172A] hover:bg-[#0F172A] hover:text-white cursor-pointer"
-                  >
-                    <span>جرّب نموذج تقييم المهمة الآن</span>
-                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+                  <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      data-testid="usp-certificate-preview-btn"
+                      onClick={() => {
+                        trackEvent('ViewContent', { source: 'usp_certificate_preview' });
+                        setCertPreviewCourseId('growth-masterclass');
+                      }}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#029CE2] px-3 py-2.5 text-xs font-bold text-white transition-colors hover:bg-[#0284C7] cursor-pointer"
+                    >
+                      <Award className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>معاينة شهادتك المعتمدة</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onLaunchTool('grader')}
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-semibold text-[#0F172A] transition-colors hover:border-[#0F172A] hover:bg-[#0F172A] hover:text-white cursor-pointer"
+                    >
+                      <span>جرّب تقييم المهمة</span>
+                      <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
               </div>
             </BlurFadeIn>
@@ -491,16 +507,28 @@ export function UspAndPrograms({
                   </div>
                 </div>
 
-                {/* Sticky Summary Note */}
-                <div className="mt-5 hidden rounded-2xl border border-slate-200 bg-white p-5 lg:block dark:border-slate-800 dark:bg-slate-900/80">
+                {/* Sticky Summary Note + Verified Credential Modal Trigger */}
+                <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900/80">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#059669]">
                     <Layers className="h-4 w-4" aria-hidden="true" />
-                    <span>منهجية التنفيذ المقيّم</span>
+                    <span>منهجية التنفيذ المقيّم والشهادة</span>
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-[#475569] dark:text-slate-400">
-                    اضغط على أي وحدة دراسية داخل البطاقات لمراجعة المحاور التفصيلية
-                    والمهمة التطبيقية المطلوبة لكل أسبوع.
+                    اضغط على أي وحدة دراسية لمراجعة المحاور، أو عاين شكل شهادتك الموثّقة
+                    برمز QR وكود التحقق الفريد بعد إتمام التكليفات.
                   </p>
+                  <button
+                    type="button"
+                    data-testid="courses-certificate-preview-trigger"
+                    onClick={() => {
+                      trackEvent('ViewContent', { source: 'courses_sidebar_certificate_preview' });
+                      setCertPreviewCourseId('growth-masterclass');
+                    }}
+                    className="mt-3.5 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#029CE2]/40 bg-[#029CE2]/10 px-4 py-2.5 text-xs font-bold text-[#0284C7] transition-colors hover:bg-[#029CE2] hover:text-white cursor-pointer dark:text-[#38BDF8] dark:hover:text-white"
+                  >
+                    <Award className="h-4 w-4" aria-hidden="true" />
+                    <span>معاينة الشهادة المعتمدة (باسمك و QR)</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -747,14 +775,31 @@ export function UspAndPrograms({
 
                     {/* Program Action Row */}
                     <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => onProgramAction(program)}
-                        className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-[#059669] hover:text-white cursor-pointer"
-                      >
-                        <span>{program.ctaLabel}</span>
-                        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => onProgramAction(program)}
+                          className="inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-[#0F172A] transition-colors hover:bg-[#059669] hover:text-white cursor-pointer"
+                        >
+                          <span>{program.ctaLabel}</span>
+                          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          data-testid={`program-cert-preview-${program.id}`}
+                          onClick={() => {
+                            trackEvent('ViewContent', {
+                              source: 'program_card_certificate_preview',
+                              program_id: program.id,
+                            });
+                            setCertPreviewCourseId(program.id);
+                          }}
+                          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#0F172A] transition-colors hover:border-[#029CE2] hover:text-[#029CE2] cursor-pointer dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                        >
+                          <Award className="h-3.5 w-3.5 text-[#029CE2]" aria-hidden="true" />
+                          <span>معاينة الشهادة</span>
+                        </button>
+                      </div>
                       <span className="text-xs text-[#475569]">
                         دعم وتطبيق لأسواق القاهرة · الرياض · دبي
                       </span>
@@ -767,6 +812,13 @@ export function UspAndPrograms({
           </div>
         </div>
       </section>
+
+      {certPreviewCourseId && (
+        <CoursesCertificateModal
+          initialCourseId={certPreviewCourseId}
+          onClose={() => setCertPreviewCourseId(null)}
+        />
+      )}
     </>
   );
 }
